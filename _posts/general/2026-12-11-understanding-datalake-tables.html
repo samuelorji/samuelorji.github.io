@@ -1,0 +1,1826 @@
+---
+title: "Understanding datalake tables"
+date: "2026-12-11"
+excerpt: "Ever wondered how we can run a datalake table works ? How can we query thousands of Petabytes of data so easily"
+hide_excerpt: true
+---
+
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Does your Delta query read four files or ten terabytes?</title>
+<style>
+:root{
+  --ground:#F6F7FB; --surface:#FFFFFF; --sunk:#EEF0F6; --panel:#0E1119;
+  --ink:#10131C; --mute:#565E70; --faint:#8B93A6;
+  --rule:#DEE2EB; --rule-soft:#E9ECF2;
+  --hot:#C4472A; --hot-soft:#F7EAE6;
+  --cool:#177F73; --cool-soft:#E4F1EF;
+  --t0:#5B4BC4; --t1:#2E86C8; --t2:#1FB3A6;
+  --on-panel:#E7EAF2; --on-panel-mute:#8E97AC; --panel-rule:#242A38;
+  --f-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --f-mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --ground:#0B0D14; --surface:#12151E; --sunk:#0E1119; --panel:#080A11;
+  --ink:#E6E9F0; --mute:#99A1B4; --faint:#6B7387;
+  --rule:#242936; --rule-soft:#1B202B;
+  --hot:#FF8163; --hot-soft:#2A150F;
+  --cool:#3FCFBB; --cool-soft:#0D2622;
+  --t0:#7C6BE8; --t1:#4BA3E8; --t2:#34D6C6;
+  --on-panel:#E7EAF2; --on-panel-mute:#8E97AC; --panel-rule:#1E2432;
+}}
+:root[data-theme="dark"]{
+  --ground:#0B0D14; --surface:#12151E; --sunk:#0E1119; --panel:#080A11;
+  --ink:#E6E9F0; --mute:#99A1B4; --faint:#6B7387;
+  --rule:#242936; --rule-soft:#1B202B;
+  --hot:#FF8163; --hot-soft:#2A150F;
+  --cool:#3FCFBB; --cool-soft:#0D2622;
+  --t0:#7C6BE8; --t1:#4BA3E8; --t2:#34D6C6;
+  --on-panel:#E7EAF2; --on-panel-mute:#8E97AC; --panel-rule:#1E2432;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--f-sans);
+  font-size:17px;line-height:1.68;-webkit-font-smoothing:antialiased}
+
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px 120px}
+@media(min-width:1080px){
+  .wrap{display:grid;grid-template-columns:180px minmax(0,1fr);gap:0 56px}
+  .head,.foot{grid-column:1/-1}
+}
+
+.head{padding:76px 0 36px;border-bottom:1px solid var(--rule);margin-bottom:44px}
+.eyebrow{font-family:var(--f-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--hot);margin:0 0 20px}
+h1{font-size:clamp(2.3rem,5.6vw,3.6rem);line-height:1.03;letter-spacing:-.03em;font-weight:760;
+  margin:0 0 22px;text-wrap:balance;max-width:22ch}
+.stand{font-size:1.16rem;line-height:1.6;color:var(--mute);max-width:62ch;margin:0 0 28px}
+.hookrow{display:flex;flex-wrap:wrap;gap:10px}
+.hook{font-family:var(--f-mono);font-size:12.5px;border:1px solid var(--rule);border-radius:999px;
+  padding:6px 14px;color:var(--mute);background:var(--surface)}
+.hook b{color:var(--ink);font-weight:600}
+.hook.h{border-color:color-mix(in srgb,var(--hot) 45%,transparent);color:var(--hot)}
+.hook.h b{color:var(--hot)}
+
+.nav{display:none}
+@media(min-width:1080px){
+  .nav{display:block;position:sticky;top:28px;align-self:start;padding-bottom:60px;
+    font-family:var(--f-mono);font-size:12px;line-height:1.45}
+  .nav p{margin:0 0 12px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  .nav ol{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:9px}
+  .nav a{color:var(--mute);text-decoration:none;display:block}
+  .nav a:hover,.nav a:focus-visible{color:var(--hot)}
+}
+
+main{min-width:0}
+section{margin-bottom:64px;scroll-margin-top:24px}
+.part{margin:78px 0 34px;padding-top:26px;border-top:2px solid var(--ink)}
+.part span{font-family:var(--f-mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--hot);display:block;margin-bottom:8px}
+.part h2{font-size:1.55rem;letter-spacing:-.02em;margin:0;font-weight:720}
+h3{font-size:1.32rem;letter-spacing:-.02em;font-weight:700;margin:0 0 6px;text-wrap:balance}
+h3 .n{font-family:var(--f-mono);font-size:.72em;color:var(--hot);font-weight:500;margin-right:.6em}
+h4{font-size:1.02rem;font-weight:680;margin:34px 0 4px;letter-spacing:-.005em}
+h5{font-family:var(--f-mono);font-size:11px;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--faint);margin:30px 0 8px;font-weight:500}
+p,ul,ol{max-width:68ch}
+p{margin:0 0 1.05em}
+ul,ol{margin:0 0 1.1em;padding-left:1.3em}
+li{margin-bottom:.45em}
+a{color:var(--hot);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--hot) 35%,transparent)}
+a:hover{border-bottom-color:var(--hot)}
+a:focus-visible{outline:2px solid var(--hot);outline-offset:3px;border-radius:2px}
+strong{font-weight:680}
+code{font-family:var(--f-mono);font-size:.85em;background:var(--sunk);padding:.12em .36em;
+  border-radius:3px;word-break:break-word}
+
+.pre{background:var(--panel);border:1px solid var(--panel-rule);border-radius:6px;margin:20px 0 24px;overflow:hidden}
+.pre-t{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--on-panel-mute);padding:9px 15px;border-bottom:1px solid var(--panel-rule);background:#ffffff08}
+.pre pre{margin:0;padding:15px;overflow-x:auto;font-family:var(--f-mono);font-size:12.6px;
+  line-height:1.62;color:var(--on-panel);tab-size:2}
+.pre pre b{color:#FFD9A0;font-weight:600}
+.pre pre i{color:#7E8EA0;font-style:normal}
+.pre pre u{color:#6FD3DE;text-decoration:none}
+.pre pre s{color:#C6D98A;text-decoration:none}
+
+.tw{overflow-x:auto;margin:22px 0 26px;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-family:var(--f-mono);font-size:10px;letter-spacing:.11em;text-transform:uppercase;text-align:left;
+  color:var(--faint);font-weight:500;padding:10px 14px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:9px 14px;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+tbody tr:last-child td{border-bottom:none}
+td.n,th.n{text-align:right;font-family:var(--f-mono);font-size:12.8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.m{font-family:var(--f-mono);font-size:12.4px}
+.hot{color:var(--hot);font-weight:650}
+.good{color:var(--cool);font-weight:650}
+
+.note{border-left:2px solid var(--hot);background:var(--hot-soft);padding:14px 18px;margin:22px 0 26px;border-radius:0 5px 5px 0}
+.note.g{border-left-color:var(--cool);background:var(--cool-soft)}
+.note>:last-child{margin-bottom:0}
+.note-h{font-family:var(--f-mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--hot);margin:0 0 6px}
+.note.g .note-h{color:var(--cool)}
+.rule{font-size:1.06rem;font-weight:650;border-left:3px solid var(--ink);padding:2px 0 2px 16px;margin:24px 0;max-width:64ch}
+
+details.more{border:1px solid var(--rule);border-radius:6px;background:var(--sunk);margin:18px 0 24px}
+details.more>summary{cursor:pointer;list-style:none;padding:10px 15px;display:flex;align-items:baseline;gap:9px;
+  font-family:var(--f-mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:'+';color:var(--hot);font-weight:700;font-size:12.5px}
+details.more[open]>summary::before{content:'\2013'}
+details.more>summary:hover,details.more>summary:focus-visible{color:var(--ink)}
+details.more[open]>summary{color:var(--ink);border-bottom:1px solid var(--rule)}
+details.more .in{padding:14px 16px 2px}
+details.more .in>:last-child{margin-bottom:0}
+details.more .in .pre,details.more .in .tw{margin-left:0;margin-right:0}
+
+.stage{margin:30px 0 34px;border:1px solid var(--rule);border-radius:8px;background:var(--sunk);overflow:hidden}
+.stage-h{display:flex;align-items:center;gap:12px;padding:11px 15px;border-bottom:1px solid var(--rule);
+  font-family:var(--f-mono);font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--faint)}
+.stage-h .t{flex:1;min-width:0}
+.btn{font-family:var(--f-mono);font-size:11px;letter-spacing:.05em;background:var(--surface);color:var(--ink);
+  border:1px solid var(--rule);border-radius:5px;padding:5px 11px;cursor:pointer;
+  min-width:104px;text-align:center}
+.btn:hover{border-color:var(--hot);color:var(--hot)}
+.btn:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.btn:disabled{opacity:.35;cursor:default;border-color:var(--rule);color:var(--mute)}
+.btn:disabled:hover{border-color:var(--rule);color:var(--mute)}
+.stage-b{padding:18px 15px 15px}
+.cap{font-family:var(--f-mono);font-size:12px;color:var(--mute);min-height:49px;line-height:1.5;
+  padding:12px 15px 0;border-top:1px solid var(--rule-soft);margin-top:4px}
+.cap b{color:var(--ink)}
+.cap .hi{color:var(--hot)}
+canvas{display:block;width:100%;height:auto}
+
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--rule);
+  border-top:1px solid var(--rule)}
+.meter{background:var(--surface);padding:11px 14px}
+.meter dt{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--faint);margin-bottom:5px}
+.meter dd{margin:0;font-family:var(--f-mono);font-size:1.12rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+
+.commits{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;align-content:flex-start;min-height:60px}
+.cm{min-width:80px;border-radius:5px;background:var(--surface);border:1px solid var(--rule);
+  font-family:var(--f-mono);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;padding:8px 10px;transition:opacity .4s,border-color .4s,box-shadow .3s}
+.cm .v{font-size:9px;letter-spacing:.1em;color:var(--faint)}
+.cm .op{font-size:11.5px;font-weight:650;white-space:nowrap}
+.cm.add .op{color:var(--cool)}
+.cm.rm  .op{color:var(--hot)}
+.cm.now{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 10%,transparent)}
+.cm.dim{opacity:.3;box-shadow:none;border-color:var(--rule)}
+.cm.ck{background:color-mix(in srgb,var(--cool) 14%,var(--surface));border-color:var(--cool);
+  border-width:2px;min-width:110px}
+.cm.ck .v{color:var(--cool)}
+.cm.ck .op{color:var(--cool)}
+.slotwrap{margin-top:20px;padding-top:14px;border-top:1px dashed var(--rule)}
+.slotlab{font-family:var(--f-mono);font-size:10px;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--faint);margin-bottom:9px}
+.slots{display:flex;flex-wrap:wrap;gap:10px;font-family:var(--f-mono);font-size:12px}
+.slot{border:1px solid var(--rule);border-radius:5px;padding:7px 14px;background:var(--surface);
+  color:var(--faint);transition:all .35s}
+.slot.on{border-color:var(--cool);color:var(--cool);background:var(--cool-soft);font-weight:650}
+.slot.off{opacity:.4;text-decoration:line-through;border-style:dashed}
+
+.panes{display:grid;gap:12px}
+@media(min-width:640px){.panes{grid-template-columns:1fr 1fr}}
+.pane{border:1px solid var(--rule);border-radius:6px;background:var(--surface);padding:14px}
+.pane.lose{border-color:color-mix(in srgb,var(--hot) 40%,transparent)}
+.pane h6{margin:0 0 10px;font-family:var(--f-mono);font-size:11.5px;letter-spacing:.02em;font-weight:600}
+.bar{height:9px;border-radius:99px;background:var(--sunk);overflow:hidden;margin:10px 0 6px}
+.bar i{display:block;height:100%;width:0;background:var(--cool);transition:width 1.1s cubic-bezier(.2,.7,.2,1)}
+.pane.lose .bar i{background:var(--hot)}
+.bignum{font-family:var(--f-mono);font-size:1.5rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.sub{font-family:var(--f-mono);font-size:11px;color:var(--faint)}
+
+.sqlrow{font-family:var(--f-mono);font-size:13px;background:var(--panel);color:var(--on-panel);
+  border:1px solid var(--panel-rule);border-radius:6px;padding:14px;position:relative;overflow:hidden;
+  min-height:54px}
+.tag{display:inline-block;font-family:var(--f-mono);font-size:11px;padding:2px 7px;border-radius:4px;
+  background:var(--hot);color:#fff;position:relative;transition:transform .9s cubic-bezier(.4,0,.2,1)}
+.sqlrow .tag{margin-right:5px}
+.sqlrow .kw{color:#6FD3DE}
+.sqlrow #ca-val{color:#C6D98A}
+.sqlrow #ca-op{color:var(--on-panel-mute)}
+.col{border-bottom:2px solid var(--t2);padding-bottom:1px}
+.col.wrapped{border-bottom-color:var(--hot);background:#ff81631f}
+
+.foot{border-top:1px solid var(--rule);margin-top:40px;padding-top:24px;font-size:13.5px;color:var(--faint);max-width:68ch}
+@media (max-width:680px){
+  .cap{min-height:76px}
+  .sqlrow{min-height:76px}
+  .commits{min-height:121px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <p class="eyebrow">Delta Lake / File pruning</p>
+  <h1>Does your query read four files or ten terabytes?</h1>
+  <p class="stand">A query against a production Delta table can read 4 files, or
+  ~110, or all ~48,000, and return exactly the same answer. This explains what decides which, and how to make
+  sure you land on 4.</p>
+  <div class="hookrow">
+    <span class="hook"><b>~10 TB</b> in the table</span>
+    <span class="hook"><b>~48,000</b> files</span>
+    <span class="hook"><b>0</b> partitions</span>
+    <span class="hook h"><b>~27x</b> cost of one wrong column</span>
+    <span class="hook h"><b>2.6s → 16-24s</b> cost of one cast</span>
+  </div>
+</header>
+
+<nav class="nav" aria-label="Contents">
+  <p>A / vocabulary</p>
+  <ol>
+    <li><a href="#s1">1 What is on disk</a></li>
+    <li><a href="#s2">2 Log and commits</a></li>
+    <li><a href="#s3">3 Actions</a></li>
+    <li><a href="#s4">4 Checkpoints</a></li>
+    <li><a href="#s5">5 Statistics</a></li>
+  </ol>
+  <p>B / why</p>
+  <ol>
+    <li><a href="#s6">6 Why checkpoints</a></li>
+    <li><a href="#s7">7 Why statistics</a></li>
+    <li><a href="#s8">8 A whole read</a></li>
+    <li><a href="#s9">9 Why ordering</a></li>
+  </ol>
+  <p>C / your query</p>
+  <ol>
+    <li><a href="#s10">10 Following a query</a></li>
+    <li><a href="#s11">11 Five-day boxes</a></li>
+    <li><a href="#s12">12 Losing pruning</a></li>
+    <li><a href="#s13">13 Writing queries</a></li>
+    <li><a href="#s14">14 Why not partition</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<div class="note g">
+  <p class="note-h">how to read this</p>
+  <p>Everything you need is in the main text and the animations, and that path runs about twenty minutes.
+  Anything marked <strong>+ expand</strong> is supporting detail: the measurement behind a claim, an
+  edge case, a proof. <strong>Skip every one of them on a first pass</strong> and you will still have the
+  whole argument.</p>
+</div>
+
+<div class="note">
+  <p class="note-h">about the table</p>
+  <p>Every figure comes from one production events table, <strong>rounded</strong>. Read every number as
+  approximate (marked <strong>~</strong>): the ratios are what matter. Table, column, path and file names,
+  and all dates, have been changed.</p>
+</div>
+
+<div class="part"><span>Part A</span><h2>The vocabulary</h2></div>
+<p style="color:var(--mute)">Brief definitions of what is actually inside a Delta table. This covers the same
+ground as Databricks' <a href="https://www.databricks.com/blog/2019/08/21/diving-into-delta-lake-unpacking-the-transaction-log.html">Unpacking
+The Transaction Log</a> and no deeper. If you have read that, skip to Part B.</p>
+
+<section id="s1">
+  <h3><span class="n">1</span>What is on disk</h3>
+  <p>A Delta table is <strong>two things in the same storage prefix</strong>:</p>
+  <div class="pre"><pre>s3://example-bucket/events/
+
+    part-00000-….snappy.parquet                <i>the data</i>
+    part-00001-….snappy.parquet                <i>~48,000 files, ~215 MB each, ~10 TB</i>
+    ...
+
+    _delta_log/                                <b>the table</b>
+        ...
+        00000000000000166000.json
+        00000000000000165900.checkpoint.0000000001.0000000002.parquet
+        _last_checkpoint</pre></div>
+  <p>Those <code>.parquet</code> files are the data. (Parquet is simply a file format for storing tabular
+  data. Nothing here depends on knowing how it works inside, so if you have never used it, treat these as
+  "the data files" and read on.)</p>
+  <p>They hold data and nothing else: no ordering, no record of which files are current.
+  <strong><code>_delta_log</code> is what makes them a table.</strong></p>
+</section>
+
+<section id="s2">
+  <h3><span class="n">2</span>The transaction log, and commits</h3>
+  <p>The <strong>transaction log</strong> is an ordered record of every change ever made to the table.</p>
+  <p>Every change appends <strong>one new JSON file</strong>, named for its version, zero-padded to 20 digits.
+  Commits are never edited; old ones are only cleaned up after a retention period (30 days by
+  default). That file is a <strong>commit</strong>: it either lands completely or not
+  at all, so a reader never sees half a change.</p>
+  <p>The example table is at version <strong>~166,000</strong>, meaning ~166,000 commits since it was created a few
+  years ago.</p>
+  <p>A commit also records the version its writer started from:</p>
+  <div class="pre"><pre>{"commitInfo":{"operation":"MERGE",<b>"readVersion":166000</b>, ...}}</pre></div>
+  <p>This writer read version 166000 and committed 166001. If another writer had got there first, this one
+  would have retried, or failed if the two changes conflicted, instead of silently overwriting. That is <strong>optimistic concurrency control</strong>: assume
+  writes will not collide, check at commit time, retry if they did.</p>
+  <p>That is as much as you need for the rest of this page.</p>
+</section>
+
+<section id="s3">
+  <h3><span class="n">3</span>Actions</h3>
+  <p>Each line inside a commit is one <strong>action</strong>. These six are the ones that matter here:</p>
+  <div class="tw"><table>
+    <thead><tr><th>action</th><th>meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="m">add</td><td>a data file is now part of the table, with its statistics</td></tr>
+      <tr><td class="m">remove</td><td>a <strong>tombstone</strong>: that file is no longer part of the table</td></tr>
+      <tr><td class="m">metaData</td><td>the schema and table configuration</td></tr>
+      <tr><td class="m">protocol</td><td>the reader and writer versions required</td></tr>
+      <tr><td class="m">txn</td><td>a streaming idempotency marker</td></tr>
+      <tr><td class="m">commitInfo</td><td>who did what, when, and with what metrics</td></tr>
+    </tbody>
+  </table></div>
+  <p>A real <code>add</code> from the table, and a real <code>remove</code>:</p>
+  <div class="pre"><pre>{"add":{
+  "path":"part-00000-….c000.snappy.parquet",
+  "size":3300000,
+  "dataChange":true,
+  <b>"stats"</b>:"{\"numRecords\":10000,\"minValues\":{...},\"maxValues\":{...},...}"
+}}
+
+{"remove":{
+  "path":"part-00002-….snappy.parquet",
+  "deletionTimestamp":1717850000000,
+  "size":2900000
+}}</pre></div>
+  <p><strong>A delete is an action, not a file deletion.</strong> The Parquet file stays in the bucket until
+  it is vacuumed.</p>
+</section>
+
+<section id="s4">
+  <h3><span class="n">4</span>Checkpoints</h3>
+  <p>A <strong>checkpoint</strong> is the entire state of the table at one version, written in Parquet rather
+  than JSON so it can be read quickly. The latest one for this table is split across two files of ~36 MB:</p>
+  <div class="tw"><table>
+    <tbody>
+      <tr><td>total actions</td><td class="n"><strong>~74,000</strong></td></tr>
+      <tr><td><code>add</code> (live files)</td><td class="n"><strong>~48,000</strong></td></tr>
+      <tr><td><code>remove</code> (tombstones not yet expired)</td><td class="n">~26,000</td></tr>
+      <tr><td><code>metaData</code> / <code>protocol</code></td><td class="n">1 / 1</td></tr>
+    </tbody>
+  </table></div>
+
+  <details class="more">
+    <summary>expand: what a checkpoint actually looks like, action by action</summary>
+    <div class="in">
+  <p>A checkpoint is a Parquet file where <strong>every row is one action</strong>, and each row populates
+  only the column for its own action type. Read straight out of a real checkpoint:</p>
+  <div class="pre"><pre><i>// an add: a live data file, with its statistics</i>
+{"add": {"path":"part-00000-….parquet", "size":940000000,
+         "dataChange":false, <b>"partitionValues":{}</b>, "stats":"{...}"}}
+
+<i>// a remove: a tombstone. gone from the table, still in the bucket</i>
+{"remove": {"path":"part-00000-….parquet",
+            "deletionTimestamp":1717800000000, "size":7800000}}
+
+<i>// the metaData: exactly one row, carrying the whole schema</i>
+{"metaData": {"id":"…", <b>"partitionColumns":[]</b>,
+              "configuration":{...},
+              "schemaString":"{...the full schema...}"}}
+
+<i>// the protocol: exactly one row</i>
+{"protocol": {...}}</pre></div>
+  <p>~48,000 rows of the first kind, ~26,000 of the second, one each of the last two. That is the whole file.</p>
+  <p>Note <code>partitionColumns: []</code> and <code>partitionValues: {}</code> on every file. This table is
+  not partitioned, which is why everything that follows rests on statistics.</p>
+    </div>
+  </details>
+
+  <h4>Snapshot, not history</h4>
+  <p>Easiest to see on a tiny table. Suppose a table's entire life is five commits. The <strong>history</strong>
+  is all five events, and the log keeps every one of them (within its retention period). The <strong>state at v5</strong> is one
+  line. Step through it:</p>
+
+  <div class="stage" data-anim="checkpoint">
+    <div class="stage-h"><span class="t">history collapses to state</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b">
+      <div class="commits" id="ck-commits"></div>
+      <div class="slotwrap">
+        <div class="slotlab" id="ck-slotlab">active files after this commit</div>
+        <div class="slots" id="ck-slots"></div>
+      </div>
+    </div>
+    <div class="cap" id="ck-cap"></div>
+  </div>
+
+  <p>A was added and later removed. So was B. Anyone reading the table at v5 does not need to be walked
+  through any of that, because the question "which files do I read" was already settled by the time v5
+  landed. A checkpoint records <strong>the answer, not the argument</strong>.</p>
+  <div class="note">
+    <p class="note-h">one qualification, so the illustration does not mislead</p>
+    <p>A real checkpoint is <strong>not purely the active list</strong>. It also carries recent
+    <code>remove</code> tombstones, ~26,000 of them in this one, so <code>VACUUM</code>
+    knows what it may delete. Those age out. <strong>But the principle holds.</strong></p>
+  </div>
+</section>
+
+<section id="s5">
+  <h3><span class="n">5</span>Per-file statistics</h3>
+  <p>Every <code>add</code> action carries <strong>statistics describing the file's contents, column by
+  column</strong>. This is the real <code>stats</code> field from the first row of the checkpoint, trimmed
+  from 47 columns to four:</p>
+  <div class="pre"><pre>{
+  "numRecords": <b>~3000000</b>,
+  "minValues": {
+    "client_event_ts": "2024-06-01T14:22:12.517Z",
+    "server_event_ts": "2024-06-01T13:20:05.104Z",
+    "currency": "AUD"
+  },
+  "maxValues": {
+    "client_event_ts": "2024-06-03T06:55:02.684Z",   <i>~40 hours</i>
+    "server_event_ts": "2024-06-08T05:53:52.936Z",   <i>~6.5 days</i>
+    "currency": "USD"
+  },
+  "nullCount": { "client_event_ts": 0, "url": <b>~3000000</b> }
+}</pre></div>
+  <p>The <strong>minimum and maximum value of each column in that file</strong>, plus how many rows it holds
+  and how many nulls each column has. A ~940 MB file, ~3 million rows.</p>
+  <p>Two things to notice in passing, both of which come back later: <code>client_event_ts</code> covers about
+  40 hours in this file (an unusually wide one) while <code>server_event_ts</code> stretches five days
+  <strong>further</strong>, even though they describe the same events.</p>
+
+  <p class="rule">That min/max pair is the most important thing on this page. Throughout, it is called a
+  file's <strong>box</strong>: the range of values a file is known to contain.</p>
+
+  <div class="note g">
+    <p class="note-h">where the box lives</p>
+    <p><strong>In the log, not in the file.</strong> These numbers were computed once, as the file was being
+    written, and copied into the <code>add</code> action. Nothing recomputes them, and nothing has to open the
+    data file to find out what they are. Learning a file's box costs no more than reading the log you already
+    had to read.</p>
+  </div>
+
+  <div class="stage" data-anim="write">
+    <div class="stage-h"><span class="t">statistics are written with the file</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="wr-c" data-h="346" style="height:346px"></canvas></div>
+    <div class="cap" id="wr-cap"></div>
+  </div>
+</section>
+
+<div class="part"><span>Part B</span><h2>Why each piece exists, and what to do with it</h2></div>
+<p style="color:var(--mute)">Each of those pieces exists because the previous one left a problem. The last of
+them leaves a problem too, and that one the table owner has to solve.</p>
+
+<section id="s6">
+  <h3><span class="n">6</span>Why checkpoints exist</h3>
+  <p>The table has <strong>~166,000 commits</strong>. Without a checkpoint, a reader wanting to know which
+  files are current would have to open all ~166,000 JSON files and replay every action in order. That is
+  unusable for a query that needs to start now.</p>
+  <div class="pre"><pre>without:   open ~166,000 JSON files, replay in order
+with:      open 2 Parquet parts + ~100 JSON files</pre></div>
+  <p>That is the entire purpose. It works because of the property above: the checkpoint records state, not the
+  sequence of events. It never has to grow just because more things happened.</p>
+  <p>The numbers make that concrete. Nightly compaction removes ~3,650 files every day, and has done for
+  years, so this table has <em>seen</em> millions of files come and go. The checkpoint holds
+  <strong>~48,000</strong>, because that is how many are active right now.</p>
+  <p>Which also means a checkpoint's size tracks <strong>live files, not commits</strong>:</p>
+  <div class="tw"><table>
+    <thead><tr><th>checkpoint</th><th class="n">live files</th><th class="n">tombstones</th><th class="n">total actions</th></tr></thead>
+    <tbody>
+      <tr><td class="m">earlier</td><td class="n">~50,000</td><td class="n">~26,000</td><td class="n">~76,000</td></tr>
+      <tr><td class="m">later</td><td class="n"><strong>~48,000</strong></td><td class="n">~26,000</td><td class="n"><strong>~74,000</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>200 commits later it got <em>smaller</em>, because compaction removed more files than were added in
+  between.</p>
+</section>
+
+<section id="s7">
+  <h3><span class="n">7</span>Why per-file statistics exist</h3>
+  <p>After the checkpoint, the reader has the current list: <strong>~48,000 files, ~10 TB</strong>. Better
+  than replaying the log, but that is still every file in the table. And this table has <strong>no
+  partitions</strong>. Nothing about the file layout tells the engine it can skip anything.</p>
+  <p>Statistics are what make skipping possible. When you write:</p>
+  <div class="pre"><pre><u>WHERE</u> client_event_ts &gt;= <s>timestamp'2024-06-08 01:00:00'</s>
+  <u>AND</u> client_event_ts &lt;  <s>timestamp'2024-06-08 02:00:00'</s></pre></div>
+  <p>the engine already has, sitting in memory from the checkpoint and latest commits after, a list of ~48,000 entries like this:</p>
+  <div class="pre"><pre>part-00a1...parquet     recorded_min 00:27:08     recorded_max 01:12:56
+part-00a2...parquet     recorded_min 01:12:56     recorded_max 01:52:56
+part-00a3...parquet     recorded_min 01:52:56     recorded_max 02:33:24
+...                      <i>~48,000 rows of this</i></pre></div>
+  <p>and it applies <strong>one rule</strong> to every entry from that metadata in memory:</p>
+  <div class="pre"><pre>open the file  <u>only if</u>   <b>recorded_max</b> &gt;= 01:00:00
+                  <u>and</u>    <b>recorded_min</b> &lt;  02:00:00</pre></div>
+
+  <div class="note">
+    <p class="note-h">where those numbers come from</p>
+    <p>They are <strong>not</strong> obtained by looking inside the file. They were computed once, when the
+    file was written, and copied into the commit that made it part of the table. They now sit in the
+    checkpoint the engine already loaded. This rule compares your filter against <strong>a column of numbers
+    in a metadata file</strong>, and at this point not one data file has been opened.</p>
+  </div>
+
+  <p>No index, no lookup structure. Just that comparison, run down a list. Anything that cannot possibly
+  contain a matching row is never opened. <strong>For this query, 4 of the ~48,000 entries survive.</strong></p>
+
+  <div class="stage" data-anim="prune">
+    <div class="stage-h"><span class="t">one comparison per entry, before any data is read</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="pr-c" data-h="330" style="height:330px"></canvas></div>
+    <div class="cap" id="pr-cap"></div>
+    <dl class="meters">
+      <div class="meter"><dt>entries considered</dt><dd id="pr-m1">0</dd></div>
+      <div class="meter"><dt>files opened</dt><dd id="pr-m2">0</dd></div>
+      <div class="meter"><dt>data read</dt><dd id="pr-m3">0</dd></div>
+      <div class="meter"><dt>rows returned</dt><dd id="pr-m4">0</dd></div>
+    </dl>
+  </div>
+
+  <p>Only then is any data read, and your filter is applied again to the rows that come back. That second pass
+  is not redundant: a box only proves a file <em>might</em> contain a match, so the rows that don't match are
+  dropped then. So there are really two stages, and they are wildly unequal:</p>
+  <div class="pre"><pre>choosing which files to open      <b>metadata only, no data read</b>      ~48,000 -&gt; 4
+filtering the rows inside them    the files are read in full         1.4 GB</pre></div>
+  <p><strong>Everything that matters for cost happens in the first stage.</strong> By the time data is being
+  read, the size of your query has already been decided.</p>
+
+  <p>And treat an opened file as all-or-nothing. <strong>Once it is opened you have paid for it</strong>, which
+  is why the only number that really matters is how many files your filter lets through.</p>
+
+  <details class="more">
+    <summary>expand: why an opened file costs you all of it</summary>
+    <div class="in">
+      <p>It is tempting to assume that even when a file is opened, only the relevant part gets read. On this
+      table, not so. Take one file of 1.4 million rows and walk it in the order the rows are physically stored,
+      checking whether <code>event_time</code> increases: <strong>about half of the ~1.4 million consecutive pairs go
+      backwards.</strong> The rows are in no useful order at all, so matching rows are scattered evenly through
+      the file rather than sitting together.</p>
+      <p>The file format does have its own optimisations inside each file, and engines use them to avoid reading
+      parts of a file they have opened. This page ignores that for two reasons: the savings are small next to
+      skipping whole files, and as those numbers show, on this table they have very little to work with. You do
+      not need to know anything about file internals to write good queries against this table.</p>
+    </div>
+  </details>
+
+  <details class="more">
+    <summary>expand: two limits worth knowing (columns with no box, and frozen statistics)</summary>
+    <div class="in">
+      <p><strong>Not every column gets a box.</strong> On this table, 42 of the 47 columns have min/max. The
+      five without are three array columns and two boolean columns. Delta records no min/max for
+      arrays or booleans, so <strong>range or equality filters on those five cannot skip a file</strong>.
+      (Null counts are still kept, so <code>IS NULL</code> can.)</p>
+      <p><strong>Statistics are frozen when a file is written.</strong> A file written before a column was
+      added has no statistics for it, and adding the column does not backfill them. Only rewriting the file,
+      for example with <code>OPTIMIZE</code>, computes new ones.</p>
+    </div>
+  </details>
+
+  <p class="rule">A filter on <code>region_code</code> cannot prune files written before
+  <code>region_code</code> existed, unless they have since been rewritten.</p>
+</section>
+
+<section id="s8">
+  <h3><span class="n">8</span>Putting it together: how a read actually works</h3>
+  <p>Now that each piece has a reason to exist, here is the whole sequence, from the moment you hit run to the
+  moment bytes move:</p>
+  <div class="pre"><pre>1. read _last_checkpoint               <i>-&gt; "newest checkpoint, in 2 parts"</i>
+2. read both checkpoint parts          <i>-&gt; ~48,000 live files, plus the schema</i>
+3. list the commits after it          <i>-&gt; ~100 of them</i>
+4. replay just those                   <i>-&gt; a few hundred actions, not ~166,000</i>
+5. now you have the current file list, with every file's box
+6. compare your filter against every box
+<b>7. open only the files that might match   -&gt; 4 of ~48,000</b>
+8. read those files and apply your filter to the rows</pre></div>
+  <p>Steps 1 to 4 are why checkpoints exist. Steps 5 to 7 are why statistics exist. <strong>Step 7 is file
+  pruning, and it is the step that decides how much data your query reads.</strong></p>
+  <p>Steps 1 to 7 read nothing but metadata. Step 8 is the only one that touches data, and by the time it
+  starts, how much data there is to touch has already been settled.</p>
+  <p>Notice what is <em>not</em> in that list. No index is consulted. No directory is listed. Nothing sorts or
+  scans the data to find your rows. The entire decision is a comparison against numbers written down long
+  ago, when each file was created.</p>
+  <p>That is the mechanism in the abstract. <a href="#s10">Part C</a> runs this exact sequence against one
+  real query and puts a number on every step.</p>
+</section>
+
+<section id="s9">
+  <h3><span class="n">9</span>What optimisations can be applied</h3>
+  <p>A box is only useful if it is <strong>narrow</strong>. A file whose <code>client_event_ts</code> box
+  covers a whole day gets opened by any query touching that day, even if you only want a tiny subset of that day.</p>
+  <p>So what decides how narrow the boxes are? Nothing so far. Statistics simply describe whatever ended up in
+  each file. And the way these files get written works against them.</p>
+
+  <h4>What a write puts on disk</h4>
+  <p>The ingest job writes with a <code>MERGE</code>. A real commit:</p>
+  <div class="pre"><pre>numSourceRows          ~4.5 million
+numTargetRowsInserted  ~4.5 million
+numTargetFilesAdded          <b>~450</b>
+numTargetBytesAdded         ~1.5 GB   <i>-&gt;  ~3.3 MB per file</i></pre></div>
+  <p><strong>The write does no sorting.</strong> Nothing decides which file a row goes into except a hash of
+  its merge key, an identifier with no relationship to time. Each batch covers a window of a few hours (about three in this example), so each of those
+  ~450 files gets ~10,000 rows drawn from right across the whole window:</p>
+  <div class="pre"><pre><i>what you would want                    what hashing actually gives</i>
+<i>(a 10:00 - 13:00 batch)                (the same batch)</i>
+
+file 1  [10:00 - 10:20]                file 1   [10:00:04 ......... 12:59:58]
+file 2       [10:20 - 10:40]           file 2   [10:05:01 ......... 12:58:47]
+file 3            [10:40 - 11:00]      file 3   [10:20:12 ......... 12:59:59]
+file 4                 [11:00 - 11:20] file 4   [10:30:07 ......... 12:57:51]
+        <i>...distinct 20-minute slices</i>            <b>...~450 boxes, every one ~3 hours wide</b></pre></div>
+  <p>A query for any twenty minutes inside that window overlaps all ~450 boxes, because all of them cover all three
+  hours. <strong>No file owns a slice of time.</strong> The statistics exist, they are correct, and they prune
+  nothing.</p>
+
+  <details class="more">
+    <summary>expand: why every box converges on the whole window</summary>
+    <div class="in">
+      <p>The boxes are not quite identical, and the reason they come so close is worth one paragraph. A file's
+      recorded minimum is simply whichever of its ~10,000 rows happened to be earliest. Scatter ten thousand
+      rows across three hours and the earliest lands within a few seconds of the window's start, every time.
+      <strong>The more rows per file, the more tightly every box converges on the entire window.</strong> So
+      the variation between boxes is real, and completely useless.</p>
+    </div>
+  </details>
+
+  <h4>What compaction does about it</h4>
+  <p>Once a day another job rewrites those small files. One of its commits:</p>
+  <div class="pre"><pre>{"commitInfo":{"operation":"OPTIMIZE",
+  "operationParameters":{<b>"zOrderBy":["event_time"]</b>},
+  "operationMetrics":{
+    "numRemovedFiles":"~3650", "numRemovedBytes":"~42 GB",
+    "numAddedFiles":"41",      "numAddedBytes":"~42 GB"
+  }}}</pre></div>
+  <p><strong>~3,650 files become 41.</strong> ~42 GB in, about the same out, so barely any change in bytes: whatever
+  compaction is buying, it is not compression. What it buys is <strong>fewer, larger files</strong>, and it
+  gets them the obvious way:</p>
+
+  <div class="stage" data-anim="order">
+    <div class="stage-h"><span class="t">small files are coalesced into bigger ones</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="or-c" data-h="230" style="height:230px"></canvas></div>
+    <div class="cap" id="or-cap"></div>
+    <dl class="meters">
+      <div class="meter"><dt>files</dt><dd id="or-m1">0</dd></div>
+      <div class="meter"><dt>bytes on disk</dt><dd id="or-m2">0 B</dd></div>
+      <div class="meter"><dt>average file</dt><dd id="or-m3">0 B</dd></div>
+    </dl>
+  </div>
+
+  <h4>What if the rows were ordered instead</h4>
+  <p>Compaction buys one thing: fewer, larger files. Useful, and not what the table is short of. A
+  <strong>second optimisation</strong> rides along on the same command, and it is the one that decides whether
+  a selective query can skip anything at all.</p>
+  <p>It is the <code>ZORDER BY event_time</code> in that commit, and it adds one step before the write:
+  <strong>sort the rows by the named column, then cut the sorted run into files.</strong> A file's box is just
+  a report on what the sort put there, so sorted input gives contiguous slices and narrow boxes by
+  construction. <strong>Pruning is never optimised directly</strong>; the layout changes, and the boxes follow.</p>
+
+  <details class="more">
+    <summary>expand: three things worth knowing about ZORDER</summary>
+    <div class="in">
+      <p><strong>It is not an index.</strong> Nothing new gets stored. The only artefact is the min/max that
+      was already going into the log.</p>
+      <p><strong>It is not free.</strong> It rewrote ~42 GB to produce about the same, which is why it lives in a
+      nightly job rather than happening on the way to answering you. And the sort covers the files
+      <em>that run</em> selected, not the whole table, so one run's output tiles cleanly while two different
+      runs can still overlap.</p>
+      <p><strong>The name misleads.</strong> A true Z-order is a space-filling curve, used to interleave
+      <em>several</em> columns so a file is reasonably compact in all of them at once, with none perfectly
+      sorted. Naming one column means that in practice it behaves like a sort. What you get is a sort by
+      <code>event_time</code>, and only <code>event_time</code> and columns correlated with it benefit.</p>
+    </div>
+  </details>
+
+  <p>One day of data, the same day, written three ways:</p>
+
+  <div class="tw"><table>
+    <thead><tr><th></th><th class="n">files</th><th>typical box</th><th>a 1-hour query reads</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>raw <code>MERGE</code> output</td><td class="n">~3,650</td><td>~3 hours</td><td class="n">~450 files, ~5 GB</td><td class="m">all day</td></tr>
+      <tr><td>bin-pack only</td><td class="n">41</td><td class="hot">~3 to 24 h, no guarantee</td><td class="n hot">up to 41 files, ~42 GB</td><td class="m"><em>hypothetical</em></td></tr>
+      <tr><td><strong><code>ZORDER BY event_time</code></strong></td><td class="n">41</td><td class="good">35 to 70 min, by construction</td><td class="n good">a few files, a few GB</td><td class="m">nightly</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Compaction and co-location are <strong>separate wins, and only the second helps a selective query.</strong>
+  Bin-packing gives you the first and leaves the second to chance. <code>ZORDER</code> gives you both, and the
+  narrow boxes are guaranteed rather than lucky.</p>
+
+  <details class="more">
+    <summary>expand: the proof on disk, and two caveats on that table</summary>
+    <div class="in">
+      <p>Three consecutive files from the table, with their time boxes:</p>
+      <div class="pre"><pre>part-00a1  134.9 MB   00:27:08.000 -&gt; 01:12:56.381
+part-00a2  392.4 MB   01:12:56.385 -&gt; 01:52:56.374   <b>+4 ms</b>
+part-00a3  403.0 MB   01:52:56.378 -&gt; 02:33:24.000   <b>+4 ms</b></pre></div>
+      <p>Each one starts <strong>4 ms after the previous ends</strong>. They tile, with no overlap, so each
+      file owns its slice. Hashing could never produce that.</p>
+      <p>Two caveats on the table above. The middle row is a thought experiment: this table never runs
+      <code>OPTIMIZE</code> without <code>ZORDER BY</code>, and its box width is a range because the outcome
+      genuinely depends on which files share a bin. And the bottom row is per-day; measured across the whole
+      table, a one-hour query reads 4 files and 1.4 GB.</p>
+    </div>
+  </details>
+
+  <h4>The same query, both ways</h4>
+  <p>Worth watching happen. One day of those 41 files, through <strong>the pruning animation from section 7</strong>,
+  twice. Same filter, same 41 files, and the only difference is <strong>how wide the boxes are</strong>.</p>
+
+  <div class="stage" data-anim="zorder">
+    <div class="stage-h"><span class="t">the same hour, against both layouts</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="zo-c" data-h="310" style="height:310px"></canvas></div>
+    <div class="cap" id="zo-cap"></div>
+    <dl class="meters">
+      <div class="meter"><dt>files in the day</dt><dd id="zo-m1">0</dd></div>
+      <div class="meter"><dt>files the hour touches</dt><dd id="zo-m2">0</dd></div>
+    </dl>
+  </div>
+
+  <p>Watch the meter that <em>doesn't</em> move. <strong>Nothing about the table changed size.</strong> Same
+  41 files, same bytes on disk, same rows inside them. The only thing ordering changed is how many of those
+  files an hour-wide question is forced to open. What that saves you is <a href="#s10">Part C</a>.</p>
+
+  <p><code>OPTIMIZE</code> picks the files it merges <strong>by size, never by content</strong>, so merging two
+  files that each span the day produces one file that spans the day. <strong>Fewer files is not the same thing
+  as better files.</strong> Partitioning gets its own section at the end.</p>
+
+  <p class="rule">Ordering works, but only for the column you ordered by, and only as far as the outliers
+  allow. Without partitioning, nothing protects a table from a stretched box.</p>
+</section>
+
+<div class="part"><span>Part C</span><h2>What happens to your query</h2></div>
+<p style="color:var(--mute)">One question, asked three ways. This is the query:</p>
+<div class="pre"><pre><u>SELECT</u> item_id, client_event_ts
+<u>FROM</u>   analytics.events
+<u>WHERE</u>  client_event_ts &gt;= <s>timestamp'2024-06-08 01:00:00'</s>
+  <u>AND</u>  client_event_ts &lt;  <s>timestamp'2024-06-08 02:00:00'</s>
+
+<i>-- ~2.1 million rows. one hour, out of a ~10 TB table that goes back several years.</i></pre></div>
+<p style="color:var(--mute)">Every number in this part comes from that hour. The only thing that changes is
+which column the filter names, and whether it names it untouched.</p>
+
+<section id="s10">
+  <h3><span class="n">10</span>Following one query</h3>
+  <h4>Asking by <code>client_event_ts</code></h4>
+  <p>This is the eight-step sequence from <a href="#s8">section 8</a>, compressed to five stages and carrying
+  real numbers. Watch the meters as you step: only the fourth stage touches a data file.</p>
+
+  <div class="stage" data-anim="walk">
+    <div class="stage-h"><span class="t">the cost is settled before a data file is opened</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="wk-c" data-h="196" style="height:196px"></canvas></div>
+    <div class="cap" id="wk-cap"></div>
+    <dl class="meters">
+      <div class="meter"><dt>files opened</dt><dd id="wk-m1">0</dd></div>
+      <div class="meter"><dt>data read</dt><dd id="wk-m2">0 B</dd></div>
+      <div class="meter"><dt>rows returned</dt><dd id="wk-m3">0</dd></div>
+    </dl>
+  </div>
+
+  <p><strong>4 files out of ~48,000. 1.4 GB out of ~10 TB.</strong> Three of those five stages read nothing
+  but metadata, and by the time the fourth begins, the size of the query is already fixed. Nothing later in
+  the plan can undo it, and nothing earlier had to guess: the boxes said which four files could possibly
+  contain 01:00 to 02:00, and they were right.</p>
+
+  <h4>What if you ask by <code>server_event_ts</code>?</h4>
+  <p>Same hour. Same rows wanted. One word different in the predicate:</p>
+  <div class="pre"><pre><u>WHERE</u> <b>client_event_ts</b> &gt;= <s>timestamp'2024-06-08 01:00:00'</s>   <i>-- 4 files</i>
+<u>WHERE</u> <b>server_event_ts</b> &gt;= <s>timestamp'2024-06-08 01:00:00'</s>   <i>-- ~110 files</i></pre></div>
+  <p>Stages 1 and 2 are identical: the same checkpoint, the same ~48,000 boxes. Stage 3 is where they part,
+  because it now compares your hour against a different column's boxes.</p>
+
+  <div class="stage" data-anim="two">
+    <div class="stage-h"><span class="t">same window, two different columns</span>
+      <button class="btn" data-act="step">Next column</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b">
+      <div class="panes">
+        <div class="pane" id="tw-a">
+          <h6 id="tw-a-t">client_event_ts</h6>
+          <div class="bignum" id="tw-a-n">4</div><div class="sub">files opened</div>
+          <div class="bar"><i id="tw-a-b"></i></div>
+          <div class="sub" id="tw-a-s">1.4 GB read</div>
+        </div>
+        <div class="pane lose" id="tw-b">
+          <h6 id="tw-b-t">server_event_ts</h6>
+          <div class="bignum" id="tw-b-n">~110</div><div class="sub">files opened</div>
+          <div class="bar"><i id="tw-b-b"></i></div>
+          <div class="sub" id="tw-b-s">~38 GB read</div>
+        </div>
+      </div>
+    </div>
+    <div class="cap" id="tw-cap"></div>
+  </div>
+
+  <div class="tw"><table>
+    <thead><tr><th>your filter</th><th class="n">files opened</th><th class="n">bytes read</th><th class="n">rows returned</th></tr></thead>
+    <tbody>
+      <tr><td class="m">client_event_ts</td><td class="n good"><strong>4</strong></td><td class="n">1.4 GB</td><td class="n">~2.1 million</td></tr>
+      <tr><td class="m">event_time <span style="color:var(--faint)">(string literals)</span></td><td class="n good">4</td><td class="n">1.4 GB</td><td class="n">~2.1 million</td></tr>
+      <tr><td class="m">server_event_ts</td><td class="n hot"><strong>~110</strong></td><td class="n hot">~38 GB</td><td class="n">~2.1 million</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>All three describe essentially the same hour of events. The row counts differ by a few dozen out of ~2.1 million.
+  The work differs by <strong>~27x</strong>. Every one of those columns has complete statistics. Nothing is
+  missing or broken, and the query you wrote is not wrong. <strong>The column you named simply has wider
+  boxes than the one next to it</strong>, and the next section is about where that width comes from.</p>
+
+</section>
+
+<section id="s11">
+  <h3><span class="n">11</span>Why the query reads more files</h3>
+  <p>A box records only the lowest and highest value in a file, nothing about how the values in between are
+  distributed, so <strong>a single extreme row stretches it</strong>. Events can be delayed by days, and late
+  events are only accepted up to a fixed window: <strong>five days, in this pipeline</strong>. Every
+  file catches at least one event near that limit, so every file ends up the same shape:</p>
+  <div class="pre"><pre>server_event_ts box = [ earliest client time - ~1 hour , latest client time <b>+ ~5 days</b> ]
+                                  <i>^</i>                                <i>^</i>
+                      <i>a client clock running fast</i>     <b>an event accepted 5 days late</b></pre></div>
+
+  <details class="more">
+    <summary>expand: almost every event is on time, and that is the problem</summary>
+    <div class="in">
+      <p>The gap between an event firing on a device and the backend recording it:</p>
+      <div class="tw"><table>
+        <tbody>
+          <tr><td>90% of rows</td><td class="n good"><strong>within ~30 seconds</strong></td></tr>
+          <tr><td>99%</td><td class="n">within ~3 hours</td></tr>
+          <tr><td>99.9%</td><td class="n">within ~2 days</td></tr>
+          <tr><td>the last 0.1%</td><td class="n hot"><strong>out to 5 days</strong></td></tr>
+        </tbody>
+      </table></div>
+      <p><strong>90% arrive within half a minute.</strong> A file is packed almost as tightly on
+      <code>server_event_ts</code> as on <code>client_event_ts</code>. But a box records only extremes, so
+      that final 0.1% sets it for everything. <strong>The distribution is excellent and it does not help you
+      at all</strong>, because pruning reads the corners, not the middle.</p>
+    </div>
+  </details>
+
+  <p class="rule">The intuition, in one line: a file's <code>server_event_ts</code> box is its
+  <code>client_event_ts</code> box <strong>plus five days</strong>. Every file in the table has that shape,
+  so every file reaches five days forward into somebody else's hour.</p>
+
+  <p>Five real files, both boxes side by side:</p>
+  <div class="tw"><table>
+    <thead><tr><th>rows are from</th><th><code>client_event_ts</code> box</th><th><code>server_event_ts</code> box</th><th class="n">size</th></tr></thead>
+    <tbody>
+      <tr><td class="m">Jun 3</td><td class="m">Jun-03 21:17 → 22:14 <strong>(57 min)</strong></td><td class="m">Jun-03 20:18 → <span class="hot">Jun-08 21:58</span> (5 d)</td><td class="n">~430 MB</td></tr>
+      <tr><td class="m">Jun 4</td><td class="m">Jun-04 16:29 → 17:41 (72 min)</td><td class="m">Jun-04 15:30 → <span class="hot">Jun-09 16:59</span> (5 d)</td><td class="n">~430 MB</td></tr>
+      <tr><td class="m">Jun 5</td><td class="m">Jun-05 20:03 → 21:00 (57 min)</td><td class="m">Jun-05 19:06 → <span class="hot">Jun-10 20:42</span> (5 d)</td><td class="n">~430 MB</td></tr>
+      <tr><td class="m">Jun 6</td><td class="m">Jun-06 12:45 → 14:23 (98 min)</td><td class="m">Jun-06 12:24 → <span class="hot">Jun-11 14:15</span> (5 d)</td><td class="n">~430 MB</td></tr>
+      <tr><td class="m">Jun 7</td><td class="m">Jun-07 17:33 → 18:38 (65 min)</td><td class="m">Jun-07 16:34 → <span class="hot">Jun-12 18:12</span> (5 d)</td><td class="n">~430 MB</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>Everything in the Jun 3 file happened in one hour on June 3, but its <code>server_event_ts</code> box
+  reaches <strong>June 8</strong>. A query for that column between Jun-08 01:00 and 02:00 has to open it, and
+  reads <strong>~430 MB of June 3 traffic for a handful of rows that were processed five days late</strong>.</p>
+
+  <div class="stage" data-anim="stretch">
+    <div class="stage-h"><span class="t">one late row stretches a box, then the same hour reads five days of files</span>
+      <button class="btn" data-act="step">Step</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b"><canvas id="st-c" data-h="330" style="height:330px"></canvas></div>
+    <div class="cap" id="st-cap"></div>
+  </div>
+
+  <h4>Where the ~110 comes from</h4>
+  <p>Counting the files that hour actually opened, grouped by the day their rows are from:</p>
+  <p>The opened files split roughly evenly across five days: the day of the query and the four before it,
+  <strong>~20 to 25 files and ~7 GB from each</strong>. About 22 files per day, times 5 days, is the ~110.</p>
+  <p class="rule">The set of files you open is as wide as their boxes, not as wide as your query.</p>
+  <p>Across all ~48,000 files: a typical <code>client_event_ts</code> box is <strong>~90 minutes</strong>
+  wide. A typical <code>server_event_ts</code> box is <strong>~150 hours</strong>. About 100x wider, for the
+  same bytes.</p>
+  <p><strong>Min/max quality is set by your worst outlier, not your typical row.</strong> Diagnose with
+  per-file box <em>width</em>, not by asking whether a column has statistics. On tables like this it almost always
+  does, and that is almost never the question.</p>
+</section>
+
+<section id="s12">
+  <h3><span class="n">12</span>Two more ways to lose pruning</h3>
+
+  <h4>Type mismatches, and where the conversion lands</h4>
+  <p>A file's box records values <strong>as the column stores them</strong>. Pruning compares your filter
+  against those stored values, so it needs the column to appear in the predicate untouched.</p>
+  <p>Compare it against a <strong>different type</strong> and something must be converted, but
+  <strong>you do not pick which side</strong>: on this runtime the <code>STRING</code> operand is the one
+  promoted. So a text column against a timestamp converts the column and pruning is gone, while a timestamp
+  column against a string converts your literal and pruning survives.</p>
+  <p>Two habits skip the question entirely: <strong>compare like with like</strong>, so nothing needs
+  converting, and where a conversion is unavoidable, <strong>put it on the literal</strong>, which a constant
+  fold handles before the scan runs.</p>
+
+  <details class="more">
+    <summary>expand: the three query plans this is based on</summary>
+    <div class="in">
+      <p>The filter, as it reaches the scan, from <code>EXPLAIN FORMATTED</code> on this table:</p>
+      <div class="pre"><pre><u>WHERE</u> event_time &gt;= <s>'2024-06-08T01:00:00.000Z'</s>            <i>string vs string</i>
+   got:  event_time &gt;= 2024-06-08T01:00:00.000Z         <b>pushed</b>
+
+<u>WHERE</u> client_event_ts &gt;= <s>'2024-06-08 01:00:00'</s>         <i>timestamp vs string</i>
+   got:  client_event_ts &gt;= 2024-06-08 01:00:00         <b>pushed</b>
+
+<u>WHERE</u> event_time &gt;= <s>timestamp'2024-06-08 01:00:00'</s>      <i>string vs timestamp</i>
+   got:  <b>cast(event_time as timestamp)</b> &gt;= ...          <b>not pushed</b></pre></div>
+      <p>The middle case is the one that matters: the literal was converted and the column was not, so "the
+      engine always converts the column" cannot be the rule. Evidence, not a law: coercion depends on
+      <code>ANSI_MODE</code> and has changed between runtime versions. <strong>Check, don't
+      memorise</strong> — <code>EXPLAIN</code> costs seconds and reads no data.</p>
+    </div>
+  </details>
+
+  <div class="stage" data-anim="cast">
+    <div class="stage-h"><span class="t">with a text column, the conversion lands on the column wherever you wrote it</span>
+      <button class="btn" data-act="step">Next</button><button class="btn" data-act="replay">Replay</button></div>
+    <div class="stage-b">
+      <div class="sqlrow" id="ca-sql"><span class="kw">WHERE</span>
+        <span id="ca-lhs"><span class="col" id="ca-col">event_time</span></span>
+        <span id="ca-op">&gt;=</span>
+        <span id="ca-rhs"><span id="ca-val">'2024-06-08T01:00:00.000Z'</span></span></div>
+      <div class="bar" style="margin-top:14px"><i id="ca-bar"></i></div>
+      <div class="sub" id="ca-sub">&nbsp;</div>
+    </div>
+    <div class="cap" id="ca-cap"></div>
+  </div>
+
+  <h5>Rule of thumb</h5>
+  <p class="rule">Keep the table column unchanged on the left of the comparison. Cast the literal on the right
+  to the column's native type.</p>
+  <div class="pre"><pre>              <i>LEFT of the operator            RIGHT of the operator</i>
+              <i>the column, untouched           the value, in the column's own type</i>
+
+  <u>good</u>    event_time          &gt;=   <s>'2024-06-08T01:00:00.000Z'</s>
+                                   <i>text column, text value</i>
+
+  <u>good</u>    client_event_ts     &gt;=   <s>timestamp'2024-06-08 01:00:00'</s>
+                                   <i>timestamp column, timestamp value</i>
+
+  <b>bad</b>     CAST(event_time AS TIMESTAMP)  &gt;=  timestamp'2024-06-08 01:00:00'
+          <i>you altered the left side yourself</i>
+
+  <b>bad</b>     event_time          &gt;=   CAST('2024-06-08' AS TIMESTAMP)
+                                   <i>right side cast to the WRONG type,</i>
+                                   <i>so the engine alters the left side for you</i></pre></div>
+  <p>That last case catches people. <strong>"Cast the value" and "cast the value to the column's type" are
+  different instructions, and only the second one reliably works.</strong> <code>DESCRIBE TABLE</code> tells you what a
+  column is stored as.</p>
+
+  <h5>What it costs, measured</h5>
+  <p>A separate benchmark measured exactly this:</p>
+  <div class="tw"><table>
+    <thead><tr><th>filter</th><th>result</th></tr></thead>
+    <tbody>
+      <tr><td class="m">event_time compared against a string</td><td><span class="good"><strong>96% of files pruned</strong></span>, query runs in <strong>2.6s</strong></td></tr>
+      <tr><td class="m">event_time cast to a date</td><td><span class="hot"><strong>all files read</strong></span>, query runs in <strong>24.2s</strong>, and <strong>16.1s</strong> on a re-run</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>Six to nine times slower</strong> for the same answer, depending on whether you count the cold
+  run or the warm one. It is a good reason to store times as native timestamps rather than strings.</p>
+
+  <details class="more">
+    <summary>expand: what that benchmark proves, and one exception</summary>
+    <div class="in">
+      <p>That benchmark used a different filter and setup from the rest of this page, and <strong>96% pruned is
+      far weaker than the 4-of-~48,000 this page has been following</strong>, so the two are not measuring the
+      same question. Take the ratio as
+      the finding, not the absolute numbers.</p>
+      <p>Also note what a plan cannot tell you. <strong><code>EXPLAIN</code> does not report files read</strong>:
+      skipping happens in the file index at planning time and the count is a runtime metric. A plan shows the
+      predicate losing its grip on the column; <code>system.query.history</code> shows what that cost.</p>
+      <p><strong>The exception.</strong> "A conversion always destroys pruning" is too strong, because engines
+      rewrite <em>some</em> conversions into a form that still compares against stored values. An
+      order-preserving <code>_ts::date</code> is one such case, and on this table the optimiser does
+      not merely tolerate that cast, it removes it:</p>
+      <div class="pre"><pre><i>timestamp column: the cast is rewritten away</i>
+<u>WHERE</u> client_event_ts::date &gt;= <s>'2024-06-08'</s>
+   scan got:  client_event_ts &gt;= 2024-06-08 00:00:00   <b>pushed</b>
+
+<i>string column: the cast stays on the column</i>
+<u>WHERE</u> <u>CAST</u>(event_time <u>AS</u> <u>DATE</u>) &gt;= <s>'2024-06-08'</s>
+   scan got:  <b>cast(event_time as date)</b> &gt;= 2024-06-08       <b>not pushed</b></pre></div>
+      <p><strong>Same <code>::date</code>, opposite outcome</strong>, decided only by what the column is stored
+      as. Which conversions get rewritten away is an optimiser detail that varies by engine and version, so
+      treat it as: a type mismatch <strong>may</strong> cost you everything, you will not know without checking,
+      and matching the types costs you nothing.</p>
+    </div>
+  </details>
+
+  <h5>And for whole days, prefer a range over <code>::date</code></h5>
+  <div class="pre"><pre><i>-- prefer this</i>
+<u>WHERE</u> client_event_ts &gt;= <s>timestamp'2024-06-08 00:00:00'</s>
+  <u>AND</u> client_event_ts &lt;  <s>timestamp'2024-06-09 00:00:00'</s>
+
+<i>-- over this</i>
+<u>WHERE</u> client_event_ts::date = <s>date'2024-06-08'</s></pre></div>
+  <p>Both give the same answer today. The difference is what they depend on. The range leaves the column
+  completely untouched, so it prunes because of the rule, not because of an optimiser rewrite that happens to
+  recognise this particular conversion. It also makes the boundaries explicit: <code>&gt;=</code> with
+  <code>&lt;</code> covers exactly one day, which is the ambiguity <code>BETWEEN</code> invites when you chain
+  consecutive windows.</p>
+
+  <h4>Entity-key filters barely prune</h4>
+  <p><code>client_event_ts</code> prunes because the table is sorted by <code>event_time</code>, which is the
+  same instant, and time only moves forward:
+  each day's data lands to the right of the last, so files end up covering neat, separate slices.</p>
+  <p><code>user_id</code> has no such property. Every day's data contains user IDs from across the whole
+  range, so every file ends up with a <strong>very wide</strong> box: on average about half the entire ID
+  range. A filter on one user therefore matches roughly <strong>half</strong> the boxes, and
+  a value near the edge of the range matches fewer. It is not nothing, and it is nowhere near enough:</p>
+  <div class="pre"><pre><u>WHERE</u> client_event_ts BETWEEN ... <i>(1 hour)</i>   -&gt;  <b>4</b> files of ~48,000
+<u>WHERE</u> user_id = <s>&lt;mid-range&gt;</s>                   -&gt;  <b>~22,000</b> files
+<u>WHERE</u> user_id = <s>&lt;a low id&gt;</s>                    -&gt;  <b>~4,200</b> files  <i>(near the edge, so luckier)</i></pre></div>
+  <p>How much you get depends on where your value sits, which is not something to plan around. If you need to
+  look up by an entity key, add a time range too. See <a href="#s14">section 14</a> for why.</p>
+</section>
+
+<section id="s13">
+  <h3><span class="n">13</span>Writing queries that prune</h3>
+  <ul>
+    <li><strong>Always include a time range</strong>, even when your real filter is something else. It is what
+      makes everything else affordable.</li>
+    <li><strong>Filter on the time column the table is sorted by, or one that tracks it.</strong> Here the table
+    is sorted by <code>event_time</code> (a string), and <code>client_event_ts</code> is the same instant stored
+    as a real timestamp, so it gets the same narrow boxes without the type pitfalls. The single most effective
+    thing you can do.</li>
+    <li><strong>Keep the column unchanged on the left; cast the value on the right to the column's native
+    type.</strong> Writing the conversion on the value side does not save you if you cast to the wrong type.</li>
+    <li><strong>For whole days, prefer a range over <code>::date</code>.</strong></li>
+    <li><strong>Avoid <code>SELECT *</code></strong> when you don't need every column.</li>
+  </ul>
+
+  <h4>A note on liquid clustering</h4>
+  <p>You will hear this term, and it is worth one paragraph so it does not sound like a different world.
+  <strong>Liquid clustering is the same idea as a <code>ZORDER BY</code>, with less to
+  manage.</strong> Same goal: get rows with nearby values into the same file so the boxes stay narrow.</p>
+  <div class="tw"><table>
+    <thead><tr><th></th><th>a scheduled <code>ZORDER BY event_time</code></th><th>liquid clustering</th></tr></thead>
+    <tbody>
+      <tr><td>when it runs</td><td>a nightly job the team schedules and owns</td><td>incrementally, through <code>OPTIMIZE</code>, which predictive optimization can schedule for you</td></tr>
+      <tr><td>what it re-organises</td><td>only the small files from recent writes</td><td>it can go back and re-organise older files too</td></tr>
+    </tbody>
+  </table></div>
+  <p>That second row is the substantive one. The nightly job here is set up to pick up only small files (a choice
+  in that job, not a property of <code>ZORDER</code>), so once a file reaches full size it is never
+  reconsidered. Liquid clustering keeps track of what it has organised and can revisit
+  it, so the layout can keep improving instead of being frozen at whatever the first pass achieved.</p>
+  <p><strong>Nothing changes for the query writer.</strong> If a table moves to it, your queries stay the same.
+  You would simply expect the boxes to get narrower, and the numbers in section 10 to get better. Moving a
+  table to it is not free, though: it cannot be combined with <code>ZORDER</code> or partitioning on the same
+  table, and it needs a table protocol upgrade. See
+  <a href="https://docs.databricks.com/aws/en/delta/clustering">Databricks: liquid clustering</a>.</p>
+
+</section>
+
+<section id="s14">
+  <h3><span class="n">14</span>What about partitioning</h3>
+  <p>Partitioning is the mechanism most people reach for first, and nothing on this page has used it.
+  <strong>The example table is not partitioned.</strong> It is worth knowing why, because the comparison says something
+  about what statistics are actually doing.</p>
+
+  <p><strong>Partitioning</strong> writes each day's rows into their own directory, so a filter on that date
+  eliminates directories exactly, and <strong>co-location becomes structural</strong>: guaranteed by where the
+  file was written, not by whether last night's <code>OPTIMIZE</code> got to it.</p>
+  <p><strong>The boxes</strong> cover 42 of the 47 columns rather than one chosen at table-creation time, and
+  describe each file rather than each directory. Both are finer-grained. And where two filters both prune, the
+  survivors are the intersection:</p>
+  <div class="pre"><pre><u>WHERE</u> client_event_ts &gt;= <s>timestamp'2024-06-08 01:00:00'</s>
+  <u>AND</u> client_event_ts &lt;  <s>timestamp'2024-06-08 02:00:00'</s>
+  <u>AND</u> server_event_ts &lt;  <s>timestamp'2024-06-08 03:00:00'</s>   <i>both columns prune</i></pre></div>
+  <p>Partitioned by date, only the first two lines could have eliminated anything. <strong>But this only pays
+  off when the second column is correlated with the clustering key.</strong> Swap the third line for
+  <code>user_id</code> and it may contribute little or nothing, and you cannot tell which in advance.</p>
+
+  <details class="more">
+    <summary>expand: how little an entity key actually prunes, measured</summary>
+    <div class="in">
+      <div class="pre"><pre>one hour on client_event_ts      <b>4</b> files of ~48,000
+a mid-range user_id          <b>~22,000</b> files    <i>54% pruned</i>
+a low user_id                 <b>~4,200</b> files    <i>91% pruned</i></pre></div>
+      <p>So it is not literally zero. A typical <code>user_id</code> box spans <strong>about half</strong>
+      of the whole ID range, so any given value lands in about half the boxes, and a value near the
+      edge of the range clears more of them. But <strong>the amount depends on where your value happens to
+      sit</strong>, and even the lucky case leaves thousands of files where the hour leaves four.</p>
+      <p>The time columns are the ones that do work: <code>server_event_ts</code>,
+      <code>ingested_at</code> and <code>processed_at</code> all move roughly forward with
+      <code>client_event_ts</code>, so their boxes stay narrow-ish and they prune.</p>
+      <p><strong>A box can only be narrow if something put related rows in the same file.</strong> Statistics
+      report on the layout; they do not create it.</p>
+    </div>
+  </details>
+
+  <details class="more">
+    <summary>expand: they are not alternatives, and the trade between them</summary>
+    <div class="in">
+      <p>A partitioned table still carries min/max statistics on every other column, so partitioning is not
+      something you choose <em>instead</em> of file skipping. You would get partition pruning on the partition
+      key <em>and</em> the same box comparison on everything else. The honest trade:</p>
+      <div class="tw"><table>
+        <thead><tr><th></th><th>partitioning</th><th>per-file statistics</th></tr></thead>
+        <tbody>
+          <tr><td>columns it helps</td><td class="m">the partition key only</td><td class="m good">any of the 42 with min/max</td></tr>
+          <tr><td>granularity</td><td class="m">the whole partition</td><td class="m good">one file</td></tr>
+          <tr><td>co-location</td><td class="m good">structural, guaranteed</td><td class="m">only as good as the last <code>OPTIMIZE</code></td></tr>
+          <tr><td>cost of getting it wrong</td><td class="m hot">small files, and you cannot change the key later</td><td class="m">a wide box, fixable by re-ordering</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </details>
+
+  <h4>So why not here</h4>
+  <p>Two reasons. Databricks says most tables under <strong>100 TB</strong> do not need partitioning, and
+  recommends liquid clustering instead for tables between 1 TB and 100 TB. This table is ~10 TB. And
+  partitioning by date would
+  largely duplicate what <code>ZORDER BY event_time</code> already achieves: files that own a slice of time.
+  See <a href="https://docs.databricks.com/aws/en/tables/partitions">Databricks: partitions</a> for the
+  guidance if you own a table where the answer might differ.</p>
+  <p>The gap that partitioning would close, making a <em>second</em> column prunable, is the one
+  <a href="#s13">liquid clustering</a> is designed for: it clusters on several columns at once, so a filter on
+  an entity key could start eliminating files the way a time filter does today.</p>
+
+  <p class="rule">Partitioning guarantees co-location on one column. Statistics observe it on forty-two.
+  Neither helps on a column nothing has been clustered by.</p>
+</section>
+
+<section id="bite">
+  <h3>The five that bite</h3>
+  <p>Everything above, as the five things that actually cost people time:</p>
+  <div class="tw"><table>
+    <tbody>
+      <tr><td class="n">1</td><td>A type mismatch converts whichever side is the <code>STRING</code>, so on a text column it converts <strong>the column</strong> and pruning can go entirely (measured: 96% pruned becomes none, 2.6s becomes 16 to 24s). <code>_ts::date</code> is the exception (section 12)</td></tr>
+      <tr><td class="n">2</td><td><code>server_event_ts</code> costs ~27x more than <code>client_event_ts</code> for the same hour</td></tr>
+      <tr><td class="n">3</td><td>Arrays and booleans have no min/max, so range or equality filters on them do not prune</td></tr>
+      <tr><td class="n">4</td><td>Recently added columns cannot prune older files until those files are rewritten</td></tr>
+      <tr><td class="n">5</td><td>Entity keys like <code>user_id</code> prune far too weakly to carry a query on their own (thousands of files, not four); pair them with a time range</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<div class="foot">
+  <p>Every number here was measured against one production Delta table (its checkpoint and commit files, its
+  query plans, and its per-file statistics) and then rounded, so treat all figures as approximate. Table,
+  column, path and file names, and all dates, have been changed. The casting benchmark comes from a separate
+  measurement.</p>
+</div>
+
+</main>
+</div>
+
+<script>
+(()=>{
+const R=document.documentElement;
+const tok=n=>getComputedStyle(R).getPropertyValue(n).trim();
+const RM=matchMedia('(prefers-reduced-motion:reduce)');
+let T={};
+function readTokens(){
+  T={ink:tok('--ink'),mute:tok('--mute'),faint:tok('--faint'),rule:tok('--rule'),
+     surface:tok('--surface'),sunk:tok('--sunk'),hot:tok('--hot'),cool:tok('--cool'),
+     t0:tok('--t0'),t1:tok('--t1'),t2:tok('--t2')};
+}
+readTokens();
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{readTokens();all.forEach(a=>a.draw&&a.draw())});
+let _rzt=0,_rzw=innerWidth;
+addEventListener('resize',()=>{
+  if(innerWidth===_rzw)return;
+  _rzw=innerWidth;
+  clearTimeout(_rzt);
+  _rzt=setTimeout(()=>all.forEach(a=>a.draw&&a.draw()),140);
+});
+new MutationObserver(()=>{readTokens();all.forEach(a=>a.draw&&a.draw())}).observe(R,{attributes:true,attributeFilter:['data-theme']});
+
+const hex2=h=>{h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');
+  return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]};
+const mix=(a,b,t)=>{const A=hex2(a),B=hex2(b);
+  return`rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')})`};
+function ramp(t){t=Math.max(0,Math.min(1,t));return t<.5?mix(T.t0,T.t1,t*2):mix(T.t1,T.t2,(t-.5)*2)}
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const fmt=n=>n.toLocaleString('en-US');
+
+function fit(cv){const d=Math.min(2,devicePixelRatio||1);
+  const H=+cv.dataset.h,W=Math.max(320,Math.round(cv.getBoundingClientRect().width));
+  const pw=Math.round(W*d),ph=Math.round(H*d);
+  if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph}
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return{x,w:W,h:H}}
+
+const all=[];
+class A{
+  constructor(el,steps){this.el=el;this.steps=steps;this.i=-1;this.done=1;this.bStep=null;
+    el.querySelectorAll('[data-act]').forEach(b=>{
+      if(b.dataset.act==='replay')b.onclick=()=>{this.reset();this.next()};
+      else{this.bStep=b;this.lab1=b.textContent;this.lab2='Start over';
+        b.onclick=()=>this.step()}});
+    const io=new IntersectionObserver(e=>{if(e[0].isIntersecting&&this.i<0){io.disconnect();this.next()}},{threshold:.35});
+    io.observe(el);all.push(this)}
+  last(){return this.i>=this.steps.length-1}
+  sync(){if(this.bStep)this.bStep.textContent=this.last()?this.lab2:this.lab1}
+  reset(){this.i=-1;this.done=1;if(this.onReset)this.onReset();this.sync()}
+  step(){if(this.last()){this.reset();this.next();return}
+    this.next()}
+  next(){if(this.last())return;
+    this.i++;const s=this.steps[this.i];
+    if(this.cap)this.cap.innerHTML=s.cap||'';
+    this.sync();
+    s.run&&s.run(1,1);this.draw&&this.draw();
+    this.done=1;if(s.then)s.then()}
+}
+
+(()=>{
+const el=document.querySelector('[data-anim="checkpoint"]');if(!el)return;
+const wrap=el.querySelector('#ck-commits'),slots=el.querySelector('#ck-slots');
+const lab=el.querySelector('#ck-slotlab');
+const evs=[['v1','add A'],['v2','add B'],['v3','remove A'],['v4','add C'],['v5','remove B']];
+const state={A:0,B:0,C:0};
+function render(n,ckpt){
+  wrap.innerHTML='';
+  for(let i=0;i<n;i++){
+    const e=evs[i],rm=e[1].indexOf('remove')===0;
+    const d=document.createElement('div');
+    d.className='cm '+(rm?'rm':'add')+(ckpt?' dim':(i===n-1?' now':''));
+    d.innerHTML='<span class="v">'+e[0]+'</span><span class="op">'+e[1]+'</span>';
+    wrap.appendChild(d);
+  }
+  if(ckpt){const c=document.createElement('div');c.className='cm ck';
+    c.innerHTML='<span class="v">checkpoint</span><span class="op">state @ v5</span>';
+    wrap.appendChild(c)}
+  lab.textContent=ckpt?'what the checkpoint stores':'active files after this commit';
+  slots.innerHTML='';
+  ['A','B','C'].forEach(k=>{const v=state[k];
+    if(v===0||(ckpt&&v!==1))return;
+    const s=document.createElement('div');
+    s.className='slot'+(v===1?' on':v===2?' off':'');
+    s.textContent=k+'.parquet';slots.appendChild(s)});
+  if(!slots.children.length){const s=document.createElement('div');
+    s.className='slot';s.textContent='(none yet)';slots.appendChild(s)}
+}
+const set=(a,b,c)=>{state.A=a;state.B=b;state.C=c};
+const a=new A(el,[
+  {cap:'A table with five commits in its whole life. Watch the <b>active files</b> below as each one lands.',run:()=>{set(0,0,0);render(0,0)}},
+  {cap:'<b>v1 &nbsp; add A</b> &nbsp;·&nbsp; A.parquet is now part of the table.',run:()=>{set(1,0,0);render(1,0)}},
+  {cap:'<b>v2 &nbsp; add B</b> &nbsp;·&nbsp; A and B are both active.',run:()=>{set(1,1,0);render(2,0)}},
+  {cap:'<b>v3 &nbsp; remove A</b> &nbsp;·&nbsp; A is tombstoned: struck through here, still sitting in the bucket, no longer part of the table.',run:()=>{set(2,1,0);render(3,0)}},
+  {cap:'<b>v4 &nbsp; add C</b> &nbsp;·&nbsp; B and C active, A gone.',run:()=>{set(2,1,1);render(4,0)}},
+  {cap:'<b>v5 &nbsp; remove B</b> &nbsp;·&nbsp; Only <b>C.parquet</b> survives. Five events, one active file.',run:()=>{set(2,2,1);render(5,0)}},
+  {cap:'A checkpoint at v5 copies <span class="hi">just the answer</span>: active files = C.parquet. The commits stay on disk, but nobody replays them.',run:()=>{render(5,1)}}
+]);
+a.cap=el.querySelector('#ck-cap');a.onReset=()=>{set(0,0,0);render(0,0)};render(0,0);
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="write"]');if(!el)return;
+const cv=el.querySelector('#wr-c');
+const T0=Date.UTC(2024,5,8,1,12,56,385),T1=Date.UTC(2024,5,8,1,52,56,374);
+const N=110,ROWS=[];
+for(let i=0;i<N;i++)ROWS.push({t:T0+Math.random()*(T1-T0),y:Math.random()});
+ROWS[Math.floor(N*.36)].t=T0;ROWS[Math.floor(N*.73)].t=T1;
+const p2=(v,n)=>String(v).padStart(n,'0');
+const clock=ms=>{const d=new Date(ms);
+  return p2(d.getUTCHours(),2)+':'+p2(d.getUTCMinutes(),2)+':'+p2(d.getUTCSeconds(),2)+'.'+p2(d.getUTCMilliseconds(),3)};
+let S={n:0,frozen:0,claimed:0,fly:0};
+function acc(){let mn=null,mx=null;
+  if(!S.n)return{mn,mx};
+  for(let i=0;i<N;i++){if(i/N>S.n)break;const t=ROWS[i].t;
+    if(mn===null||t<mn)mn=t;if(mx===null||t>mx)mx=t}
+  return{mn,mx}}
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  const MONO='px '+tok('--f-mono');
+  const pad=12,lw=20,lx=w-lw-pad;
+  const fx=Math.round(w*.25);
+  const pw=Math.max(150,Math.min(380,lx-fx-110)),fw=Math.min(212,pw);
+  const fy=40,fh=104,sy=fy+fh+30,sh=164;
+  const nY=30+14*15;
+  const st=acc();
+  const R=(s,px,X,Y)=>{x.font=px+MONO;x.fillText(s,X-x.measureText(s).width,Y)};
+
+  const wmx=fx-10,ww=wmx-pad,wh=200;
+  const wa=S.n>=1?.55:1;
+  const gw=x.createLinearGradient(pad,fy,wmx,fy+wh);
+  gw.addColorStop(0,T.t0);gw.addColorStop(.5,T.t1);gw.addColorStop(1,T.t2);
+  x.globalAlpha=wa;x.fillStyle=T.sunk;x.fillRect(pad,fy,ww,wh);
+  x.strokeStyle=gw;x.lineWidth=2;
+  x.strokeRect(pad+1,fy+1,ww-2,wh-2);
+  x.font='9.5'+MONO;x.fillStyle=T.t1;
+  x.fillText(w<600?'ROWS IN':'ROWS FROM THE WRITER',pad,fy-10);
+  const la=['hash-shuffled,','no time order'];
+  if(ww>x.measureText(la[0]).width+10){x.fillStyle=T.faint;
+    la.forEach((t,i)=>x.fillText(t,pad,fy+wh+15+i*13))}
+  x.globalAlpha=1;
+  const rx=f=>pad+10+f*(ww-12),ry=i=>fy+26+ROWS[i].y*(wh-52);
+  if(!S.n)for(let i=0;i<N;i+=4){
+    x.fillStyle=ramp((ROWS[i].t-T0)/(T1-T0));x.globalAlpha=.5;
+    x.beginPath();x.arc(rx(.02+ROWS[(i+7)%N].y*.36),ry(i),2.2,0,7);x.fill();x.globalAlpha=1}
+  for(let i=0;i<N;i++){const arr=i/N;
+    if(S.n>=arr)continue;
+    const fr=(S.n-(arr-.14))/.14;if(fr<=0)continue;
+    const X=rx(fr),Y=ry(i);
+    const env=Math.sin(Math.PI*Math.min(1,fr));
+    x.fillStyle=ramp((ROWS[i].t-T0)/(T1-T0));
+    x.globalAlpha=env*.95;x.beginPath();x.arc(X,Y,1.6+1.3*env,0,7);x.fill();x.globalAlpha=1}
+
+  x.lineWidth=S.claimed?2:1;x.strokeStyle=S.claimed?T.cool:T.rule;
+  if(!S.claimed)x.setLineDash([5,4]);
+  x.strokeRect(fx,fy,fw,fh);x.setLineDash([]);
+  x.fillStyle=T.sunk;x.fillRect(fx+11,fy+fh-16,fw-22,8);
+  const g=x.createLinearGradient(fx+11,0,fx+fw-11,0);
+  g.addColorStop(0,T.t0);g.addColorStop(.5,T.t1);g.addColorStop(1,T.t2);
+  x.fillStyle=g;x.fillRect(fx+11,fy+fh-16,(fw-22)*S.n,8);
+  x.font='9.5'+MONO;x.fillStyle=S.claimed?T.cool:T.faint;
+  x.fillText('part-00a2-….parquet',fx,fy-10);
+  x.font='12'+MONO;x.fillStyle=T.ink;
+  x.fillText(fmt(Math.round(3000000*S.n))+' rows',fx+12,fy+26);
+  x.font='10'+MONO;x.fillStyle=T.mute;
+  x.fillText(Math.round(940*S.n)+' MB',fx+12,fy+45);
+  x.fillStyle=S.claimed?T.cool:T.faint;
+  x.fillText(S.claimed?'part of the table':'not in the table yet',fx+12,fy+64);
+
+  x.fillStyle=T.sunk;x.fillRect(fx,sy,pw,sh);
+  x.lineWidth=S.frozen?2:1;x.strokeStyle=S.frozen?T.cool:T.rule;
+  x.strokeRect(fx,sy,pw,sh);
+  x.font='9.5'+MONO;x.fillStyle=S.frozen?T.cool:T.faint;
+  x.fillText(S.frozen?'STATS · FROZEN':'STATS · TRACKING',fx+14,sy+20);
+  x.fillStyle=T.faint;x.fillText('client_event_ts',fx+14,sy+42);
+  const vx=fx+pw-14;
+  [['min',st.mn===null?'·':clock(st.mn),T.t0,'▼',sy+64],
+   ['max',st.mx===null?'·':clock(st.mx),T.t2,'▲',sy+86]].forEach(r=>{
+    x.font='9.5'+MONO;x.fillStyle=T.mute;x.fillText(r[0],fx+26,r[4]);
+    if(!S.frozen){x.font='8'+MONO;x.fillStyle=T.faint;x.fillText(r[3],fx+48,r[4])}
+    x.fillStyle=r[2];R(r[1],11,vx,r[4])});
+  x.font='9.5'+MONO;x.fillStyle=T.mute;x.fillText('numRecords',fx+14,sy+112);
+  x.fillStyle=T.mute;R(fmt(Math.round(3000000*S.n)),11,vx,sy+112);
+  x.font='9.5'+MONO;x.fillStyle=T.mute;x.fillText('nullCount',fx+14,sy+134);
+  x.fillStyle=T.mute;R('0',11,vx,sy+134);
+  x.font='9.5'+MONO;x.fillStyle=S.frozen?T.cool:T.faint;
+  x.fillText(S.frozen?'final':'min falls, max rises',fx+14,sy+sh-13);
+
+  x.font='9.5'+MONO;x.fillStyle=T.faint;x.fillText('log',lx-2,18);
+  for(let i=0;i<14;i++){x.fillStyle=T.rule;x.fillRect(lx,30+i*15,lw,9)}
+  if(S.claimed){x.fillStyle=T.cool;x.fillRect(lx,nY,lw,9)}
+  else{x.strokeStyle=T.rule;x.setLineDash([3,3]);x.lineWidth=1;
+    x.strokeRect(lx+.5,nY+.5,lw-1,9);x.setLineDash([])}
+
+  const x0=fx+pw+8,x1=lx-8,y0=sy+20,y1=nY+4;
+  if(x1-x0>60){x.strokeStyle=T.rule;x.globalAlpha=.9;x.lineWidth=1;x.setLineDash([2,5]);
+    x.beginPath();x.moveTo(x0,y0);x.lineTo(x1,y1);x.stroke();
+    x.setLineDash([]);x.globalAlpha=1}
+  if(S.fly>0){
+    if(x1-x0>60){
+      const X=x0+(x1-x0)*S.fly,Y=y0+(y1-y0)*S.fly;
+      x.strokeStyle=T.cool;x.globalAlpha=.45;x.lineWidth=1;x.setLineDash([3,3]);
+      x.beginPath();x.moveTo(x0,y0);x.lineTo(X,Y);x.stroke();
+      x.setLineDash([]);x.globalAlpha=1;
+      x.fillStyle=T.cool;x.beginPath();x.arc(X,Y,4.5,0,7);x.fill();
+      if(x1-x0>140){x.font='9'+MONO;x.fillStyle=T.cool;
+        x.fillText('add + stats',X-58,Y-8)}
+    }else{x.fillStyle=T.cool;x.globalAlpha=S.fly;x.fillRect(lx,nY,lw,9);x.globalAlpha=1}
+  }
+}
+const a=new A(el,[
+  {cap:'Rows arrive in <b>no order</b>; colour is the row’s timestamp. Trackers update per row: <b>min</b> only falls, <b>max</b> only rises.',
+   run:()=>{S={n:.42,frozen:0,claimed:0,fly:0}}},
+  {cap:'The file closes and the trackers <b>freeze</b>. This is its box: <span class="hi">01:12:56.385 &rarr; 01:52:56.374</span>. Never recomputed, and the file is still <b>unclaimed</b>.',
+   run:()=>{S={n:1,frozen:1,claimed:0,fly:0}}},
+  {cap:'An <b>add</b> action wraps the path, the size and the frozen stats, and travels to the log.',
+   run:()=>{S={n:1,frozen:1,claimed:0,fly:.55}}},
+  {cap:'The commit lands. <span class="hi">Now</span> it is part of the table, and readers learn its box from the log alone.',
+   run:()=>{S={n:1,frozen:1,claimed:1,fly:0}}}
+]);
+a.draw=draw;a.cap=el.querySelector('#wr-cap');
+a.onReset=()=>{S={n:0,frozen:0,claimed:0,fly:0};draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="prune"]');if(!el)return;
+const cv=el.querySelector('#pr-c');
+const N=132,COLS=12;
+const WIN=[.46,.54];
+const touches=b=>b.s+b.w>=WIN[0]&&b.s<WIN[1];
+const boxes=[];
+for(let i=0;i<N;i++){let b;do{const w=.04+Math.random()*.05;b={s:Math.random()*(1-w),w}}while(touches(b));boxes.push(b)}
+[11,43,79,118].forEach((idx,k)=>{const w=.05+k*.006;boxes[idx]={s:WIN[0]-w*.4+k*.010,w}});
+const hits=boxes.map(touches);
+const OPEN=[];while(OPEN.length<4){const k=(Math.random()*8)|0;if(!OPEN.includes(k))OPEN.push(k)}
+let S={fade:0,win:0,sweep:0,open:0};
+const M=[el.querySelector('#pr-m1'),el.querySelector('#pr-m2'),el.querySelector('#pr-m3'),el.querySelector('#pr-m4')];
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  x.font='10px '+tok('--f-mono');
+  const pad=14,gw=w-pad*2,cw=gw/COLS,rows=Math.ceil(N/COLS),rh=Math.min(20,(h-70)/rows);
+  const hdr=w<560?'~48,000 entries  (132 shown)':'~48,000 metadata entries from the checkpoint  (132 shown)';
+  x.fillStyle=T.faint;x.fillText(hdr,pad,13);
+  boxes.forEach((b,i)=>{
+    const c=i%COLS,r=(i/COLS)|0,X=pad+c*cw,Y=42+r*rh;
+    const swept=S.sweep>=(i/N);
+    const dead=swept&&!hits[i];
+    x.globalAlpha=(dead?.10:1)*Math.min(1,S.fade*N/(i+1));
+    x.strokeStyle=T.rule;x.lineWidth=1;
+    x.strokeRect(X,Y,cw-6,rh-6);
+    const iw=cw-10;
+    if(S.win>0){const sv=x.globalAlpha;
+      const fx0=X+2+WIN[0]*iw,fw0=Math.max(2,(WIN[1]-WIN[0])*iw);
+      x.globalAlpha=sv*.18*S.win;x.fillStyle=T.cool;x.fillRect(fx0,Y+1,fw0,rh-8);
+      x.globalAlpha=sv*S.win;x.strokeStyle=T.cool;x.lineWidth=1.5;
+      x.strokeRect(fx0,Y+1,fw0,rh-8);
+      x.globalAlpha=sv}
+    const bx=X+2+b.s*iw,bw=Math.max(2,b.w*iw);
+    x.fillStyle=swept&&hits[i]?T.cool:T.mute;
+    x.fillRect(bx,Y+rh/2-3,bw,3);
+    if(swept&&hits[i]){x.strokeStyle=T.cool;x.lineWidth=1.5;x.strokeRect(X,Y,cw-6,rh-6)}
+    x.globalAlpha=1});
+  if(S.win>0){x.globalAlpha=S.win;x.fillStyle=T.cool;
+    x.fillText(w<640?'your filter: 01:00 to 02:00'
+      :'your filter: 01:00 to 02:00  (the band inside every entry)',pad,29);
+    x.globalAlpha=1}
+  const fy=42+rows*rh+14;
+  const MONO='px '+tok('--f-mono');
+  x.font='700 10'+MONO;x.fillStyle=T.hot;x.fillText('data files',pad,fy+10);
+  x.font='10'+MONO;
+  for(let i=0;i<8;i++){const X=pad+70+i*26;
+    const on=S.open>0&&OPEN.includes(i);
+    x.strokeStyle=on?T.hot:T.rule;x.globalAlpha=on?1:.4;
+    x.strokeRect(X,fy,20,16);
+    if(on){x.fillStyle=T.hot;x.globalAlpha=.2;x.fillRect(X,fy,20,16);x.globalAlpha=1}
+    x.globalAlpha=1}
+  x.fillStyle=S.open?T.hot:T.mute;
+  const flab=S.open?'4 files opened. 1.4 GB.':'closed, untouched';
+  x.fillText(flab,Math.min(pad+70+8*26+10,w-pad-x.measureText(flab).width),fy+12);
+}
+function meters(a,b,c,d){M[0].textContent=a;M[1].textContent=b;M[2].textContent=c;M[3].textContent=d}
+const a=new A(el,[
+  {cap:'The checkpoint opens. Each card is <b>one entry of metadata</b>: a filename and a min/max box. The data files below stay closed.',
+   run:p=>{S={fade:p,win:0,sweep:0,open:0};meters('~48,000','0','0 B','0')}},
+  {cap:'Your filter appears as a range.',run:p=>{S.fade=1;S.win=p}},
+  {cap:'<b>The comparison.</b> Every entry whose box misses the range falls away. No data has been read.',
+   run:p=>{S.sweep=p;meters('~48,000','0','0 B','0')}},
+  {cap:'<span class="hi">4 of ~48,000 entries survive.</span> Only now do the corresponding data files open.',
+   run:p=>{S.sweep=1;S.open=p;meters('~48,000','4','1.4 GB','~2.1M')}}
+]);
+a.draw=draw;a.cap=el.querySelector('#pr-cap');
+a.onReset=()=>{S={fade:0,win:0,sweep:0,open:0};meters('0','0','0 B','0');draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="order"]');if(!el)return;
+const cv=el.querySelector('#or-c');
+const NS=24,PER=4,NM=NS/PER;
+const small=[];for(let i=0;i<NS;i++){const r=[];
+  for(let k=0;k<9;k++)r.push(Math.random());small.push(r)}
+let S={fade:0,bins:0,merge:0};
+const M=[1,2,3].map(i=>el.querySelector('#or-m'+i));
+function meters(a,b,c){M[0].textContent=a;M[1].textContent=b;M[2].textContent=c}
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  const MF=tok('--f-mono');x.font='10px '+MF;
+  const pad=14,gw=w-pad*2,sw=gw/NS;
+  const sy=52,sh=40,my=132,mh=46;
+  const fitTx=(t,X,Y,maxW)=>{let q=10;x.font=q+'px '+MF;
+    while(x.measureText(t).width>maxW&&q>6.5){q-=.5;x.font=q+'px '+MF}
+    x.fillText(t,X,Y);x.font='10px '+MF};
+  x.fillStyle=T.faint;
+  fitTx(w<560?'~3,650 files, ~42 GB  (24 drawn)':'~3,650 files, ~42 GB, average ~11.5 MB  (24 drawn)',pad,14,gw);
+  for(let i=0;i<NS;i++){
+    const X=pad+i*sw,fa=Math.min(1,S.fade*NS/(i+1)),dim=S.merge?.3:1;
+    small[i].forEach((t,j)=>{x.fillStyle=ramp(t);x.globalAlpha=fa*dim*.9;
+      x.fillRect(X+1.5,sy+4+j*4,Math.max(1,sw-4),2.2)});
+    x.globalAlpha=fa*dim;x.strokeStyle=T.rule;x.lineWidth=1;
+    x.strokeRect(X+.5,sy+.5,sw-3,sh);x.globalAlpha=1}
+  if(S.bins>0&&!S.merge){
+    for(let b=0;b<NM;b++){const X=pad+b*PER*sw;
+      x.globalAlpha=S.bins;x.strokeStyle=T.hot;x.lineWidth=1;x.setLineDash([4,3]);
+      x.strokeRect(X-1,sy-6,PER*sw-1,sh+12);x.setLineDash([]);x.globalAlpha=1}
+    x.fillStyle=T.hot;
+    fitTx(w<560?'filled by size, up to ~1 GB':'each bin is filled by size, up to ~1 GB per output. nothing looks inside the files',pad,sy+sh+22,gw)}
+  if(S.merge>0){
+    for(let b=0;b<NM;b++){
+      const X=pad+b*PER*sw,W=PER*sw-3,cx=X+W/2;
+      x.globalAlpha=.5;x.strokeStyle=T.rule;x.lineWidth=1;
+      x.beginPath();x.moveTo(cx,sy+sh+4);x.lineTo(cx,my-4);x.stroke();x.globalAlpha=1;
+      const rows=[];for(let k=0;k<PER;k++)rows.push(...small[b*PER+k]);
+      const tw=(W-4)/rows.length;
+      rows.forEach((t,j)=>{x.fillStyle=ramp(t);x.globalAlpha=.85;
+        x.fillRect(X+2+j*tw,my+6,Math.max(1.2,tw),mh-12)});
+      x.globalAlpha=1;x.strokeStyle=T.cool;x.lineWidth=1.5;x.strokeRect(X+.5,my+.5,W,mh)}
+    x.fillStyle=T.cool;
+    fitTx(w<560?'41 files, ~42 GB':'41 files, ~42 GB, average ~1 GB',pad,my-10,gw);
+    x.fillStyle=T.mute;
+    fitTx(w<560?'~90x fewer opens. same mix inside.':'~90x fewer file opens. the same rows, in the same order, with the same mix inside each one',pad,my+mh+18,gw)}
+}
+const a=new A(el,[
+  {cap:'One day of <b>MERGE</b> output: ~3,650 files averaging ~11.5 MB. Colour is the row’s timestamp, so every one of them holds a spread.',
+   run:p=>{S={fade:p,bins:0,merge:0};meters('~3,650','~42 GB','~11.5 MB')}},
+  {cap:'<b>OPTIMIZE groups them by size.</b> It fills a bin until the bin hits its target, and it never looks at what is inside the files it picked.',
+   run:p=>{S.fade=1;S.bins=p}},
+  {cap:'<b>~3,650 files become 41.</b> The bytes barely move (~42 GB in, about the same out), while the file count falls by ~90x. Every file open that buys you is real.',
+   run:p=>{S.bins=1;S.merge=p;meters('41','~42 GB','~1 GB')}}
+]);
+a.draw=draw;a.cap=el.querySelector('#or-cap');
+a.onReset=()=>{S={fade:0,bins:0,merge:0};meters('0','0 B','0 B');draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="zorder"]');if(!el)return;
+const cv=el.querySelector('#zo-c');
+const N=41;
+const WIN=[.463,.505];
+const touches=b=>b.s+b.w>=WIN[0]&&b.s<WIN[1];
+const PACK=[];for(let i=0;i<N;i++){const s=Math.random()*.3;PACK.push({s,w:Math.min(1-s,.55+Math.random()*.45)})}
+const ZO=[];{const raw=[];for(let i=0;i<N;i++)raw.push(.7+Math.random()*.6);
+  const tot=raw.reduce((a,b)=>a+b,0);let acc=0;
+  raw.forEach(v=>{const w=v/tot;ZO.push({s:acc,w});acc+=w})}
+const nPack=PACK.filter(touches).length,nZo=ZO.filter(touches).length;
+let S={layout:0,fade:0,win:0,sweep:0,open:0};
+const M=[1,2].map(i=>el.querySelector('#zo-m'+i));
+function meters(a,b){M[0].textContent=a;M[1].textContent=b}
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  const MONO='px '+tok('--f-mono');x.font='10'+MONO;
+  const pad=14,gw=w-pad*2;
+  const rowH=Math.min(6,(h-96)/N),top=44;
+  const B=S.layout?ZO:PACK,hits=B.map(touches);
+  const AC=S.layout?T.cool:T.hot;
+  x.fillStyle=AC;
+  x.fillText(S.layout?(w<600?'41 files, ZORDER BY event_time':'the same 41 files, ZORDER BY event_time  (35 to 70 min each)')
+                     :(w<600?'41 files, bin-packed by size':'41 files, one compacted day, bin-packed by size  (each still spans most of it)'),pad,13);
+  const wx=pad+WIN[0]*gw,ww=Math.max(3,(WIN[1]-WIN[0])*gw),wh=N*rowH+10;
+  if(S.win>0){x.globalAlpha=S.win*.16;x.fillStyle=T.cool;x.fillRect(wx,top-7,ww,wh);
+    x.globalAlpha=1;x.strokeStyle=T.cool;x.lineWidth=2.5;
+    x.strokeRect(wx-1,top-8,ww+2,wh+2);
+    x.globalAlpha=S.win;
+    x.fillStyle=T.cool;x.fillText(w<640?'your filter: 01:00 to 02:00'
+      :'your filter: 01:00 to 02:00  (one hour of the day, to scale)',pad,29);
+    x.globalAlpha=1}
+  B.forEach((b,i)=>{
+    const Y=top+i*rowH,bh=Math.max(2,rowH-1.6);
+    const swept=S.sweep>=(i/N),dead=swept&&!hits[i];
+    const fa=Math.min(1,S.fade*N/(i+1));
+    x.globalAlpha=fa*(dead?.38:1);
+    x.fillStyle=T.rule;x.fillRect(pad,Y+bh/2-.5,gw,1);
+    if(S.layout){x.globalAlpha=fa*.13;x.fillStyle=T.mute;
+      x.fillRect(pad+PACK[i].s*gw,Y,PACK[i].w*gw,bh);x.globalAlpha=fa*(dead?.38:1)}
+    x.fillStyle=T.mute;
+    x.fillRect(pad+b.s*gw,Y,Math.max(2,b.w*gw),bh);
+    x.globalAlpha=1});
+  const fy=top+N*rowH+20;
+  x.font='700 10'+MONO;x.fillStyle=T.hot;x.fillText('data files',pad,fy);x.font='10'+MONO;
+  const pitch=Math.min(16,gw/N),bw=Math.max(3,pitch-4);
+  for(let i=0;i<N;i++){const X=pad+i*pitch,on=S.open>0&&hits[i];
+    x.strokeStyle=on?T.hot:T.rule;x.globalAlpha=on?1:.4;x.strokeRect(X,fy+8,bw,14);
+    if(on){x.fillStyle=T.hot;x.globalAlpha=.2;x.fillRect(X,fy+8,bw,14)}
+    x.globalAlpha=1}
+  const opened=S.open?hits.filter(Boolean).length:0;
+  const flab=S.open?opened+' of 41 opened':'closed, untouched';
+  x.fillStyle=S.open?T.hot:T.mute;
+  x.fillText(flab,Math.min(pad+86,w-pad-x.measureText(flab).width),fy);
+}
+const a=new A(el,[
+  {cap:'One day, <b>compacted</b>: ~3,650 files became 41. That is a real win, and it is the only one on offer here, because bins are chosen by <b>size</b>. Every file still spans most of the day.',
+   run:p=>{S={layout:0,fade:p,win:0,sweep:0,open:0};meters('41','0')}},
+  {cap:'Your hour, drawn to scale against the day.',run:p=>{S.fade=1;S.win=p}},
+  {cap:`<b>The comparison.</b> Every box spans hours, so every box touches the hour. <span class="hi">${nPack} of 41 survive</span>, and the whole day gets opened.`,
+   run:p=>{S.sweep=p;S.open=p;meters('41',String(nPack))}},
+  {cap:'Now <b>ZORDER BY event_time</b>. Same command, same 41 files, the same bytes sitting on disk: only the rows moved. Each file now owns a slice, and the grey ghost behind it is the box it used to have.',
+   run:p=>{S={layout:1,fade:1,win:1,sweep:0,open:0};meters('41','0')}},
+  {cap:`The identical filter. <span class="hi">${nZo} of 41 survive</span> instead of ${nPack}, because each box is narrow enough to miss an hour it does not hold. Nothing on disk changed size.`,
+   run:p=>{S.sweep=p;S.open=p;meters('41',String(nZo))}}
+]);
+a.draw=draw;a.cap=el.querySelector('#zo-cap');
+a.onReset=()=>{S={layout:0,fade:0,win:0,sweep:0,open:0};meters('0','0');draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="walk"]');if(!el)return;
+const cv=el.querySelector('#wk-c');
+const ST=[
+  {n:'1',t:'_last_checkpoint',d:'newest snapshot',data:0},
+  {n:'2',t:'checkpoint + tail',d:'~48,000 boxes',data:0},
+  {n:'3',t:'compare your hour',d:'4 survive',data:0},
+  {n:'4',t:'open those 4',d:'1.4 GB',data:1},
+  {n:'5',t:'filter the rows',d:'~2.1M',data:1}
+];
+let S={at:-1};
+const M=[1,2,3].map(i=>el.querySelector('#wk-m'+i));
+function meters(a,b,c){M[0].textContent=a;M[1].textContent=b;M[2].textContent=c}
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  const MF=tok('--f-mono');x.font='10px '+MF;
+  const pad=14,gw=w-pad*2,n=ST.length;
+  const gap=w<620?5:9,bw=(gw-gap*(n-1))/n,by=44,bh=76;
+  const fitTx=(t,X,Y,maxW)=>{let q=9.5;x.font=q+'px '+MF;
+    while(x.measureText(t).width>maxW&&q>5.5){q-=.5;x.font=q+'px '+MF}
+    x.fillText(t,X,Y)};
+  x.fillStyle=T.faint;
+  x.fillText(w<560?'the read path':'the read path for one hour of client_event_ts',pad,16);
+  ST.forEach((s,i)=>{
+    const X=pad+i*(bw+gap),AC=s.data?T.hot:T.cool;
+    const now=S.at===i,seen=S.at>=i;
+    if(seen){x.fillStyle=T.sunk;x.fillRect(X,by,bw,bh);
+      if(now){x.globalAlpha=.13;x.fillStyle=AC;x.fillRect(X,by,bw,bh);x.globalAlpha=1}}
+    x.globalAlpha=seen?1:.4;
+    x.strokeStyle=seen?AC:T.rule;x.lineWidth=now?2:1;
+    x.strokeRect(X+.5,by+.5,bw-1,bh-1);
+    x.font='9px '+MF;x.fillStyle=seen?AC:T.faint;x.fillText(s.n,X+8,by+16);
+    x.fillStyle=seen?T.ink:T.faint;fitTx(s.t,X+8,by+38,bw-16);
+    x.fillStyle=seen?AC:T.faint;fitTx(s.d,X+8,by+58,bw-16);
+    x.globalAlpha=1;
+    if(i<n-1){x.strokeStyle=S.at>i?T.faint:T.rule;x.lineWidth=1;
+      x.beginPath();x.moveTo(X+bw+1,by+bh/2);x.lineTo(X+bw+gap-1,by+bh/2);x.stroke()}});
+  const yb=by+bh+15;
+  [[pad,3*bw+2*gap,T.cool,'metadata only, nothing read'],
+   [pad+3*(bw+gap),2*bw+gap,T.hot,'the stages that touch a file']].forEach(g=>{
+    x.strokeStyle=g[2];x.globalAlpha=.5;x.lineWidth=1;
+    x.beginPath();x.moveTo(g[0],yb);x.lineTo(g[0]+g[1],yb);x.stroke();x.globalAlpha=1;
+    x.font='9px '+MF;x.fillStyle=g[2];
+    const tw=x.measureText(g[3]).width;
+    if(tw<g[1]-4)x.fillText(g[3],g[0]+(g[1]-tw)/2,yb+14)});
+  if(S.at>=n-1){x.font='11.5px '+MF;x.fillStyle=T.cool;
+    const t=w<600?'4 of ~48,000 files  ·  1.4 GB of ~10 TB'
+      :'4 files of ~48,000.  1.4 GB of ~10 TB.  decided at stage 3.';
+    x.fillText(t,pad,h-12)}
+  x.font='10px '+MF}
+const a=new A(el,[
+  {cap:'The engine reads <b>_last_checkpoint</b>, a file of a couple of hundred bytes. It now knows which snapshot is newest.',
+   run:()=>{S.at=0;meters('0','0 B','0')}},
+  {cap:'It loads that checkpoint and replays the handful of commits after it. <b>~48,000 live files</b>, every one with its box, all in memory. Still nothing read from a data file.',
+   run:()=>{S.at=1;meters('0','0 B','0')}},
+  {cap:'Your hour is compared against every one of those boxes. <span class="hi">4 survive.</span> This is the stage that decides what the query costs.',
+   run:()=>{S.at=2;meters('0','0 B','0')}},
+  {cap:'Only now does anything open: <b>4 files, 1.4 GB</b>. The rest are never touched.',
+   run:()=>{S.at=3;meters('4','1.4 GB','0')}},
+  {cap:'Your filter runs again, over the rows those files actually contained, and returns <b>~2.1M</b> of them. A box only ever proved a file <em>might</em> match.',
+   run:()=>{S.at=4;meters('4','1.4 GB','~2.1M')}}
+]);
+a.draw=draw;a.cap=el.querySelector('#wk-cap');
+a.onReset=()=>{S.at=-1;meters('0','0 B','0');draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="two"]');if(!el)return;
+const g=id=>el.querySelector(id);
+const set=(k,t,n,pct,s,lose)=>{g('#tw-'+k+'-t').textContent=t;g('#tw-'+k+'-n').textContent=n;
+  g('#tw-'+k+'-b').style.width=pct+'%';g('#tw-'+k+'-s').textContent=s;
+  g('#tw-'+k).className='pane'+(lose?' lose':'')};
+const a=new A(el,[
+  {cap:'Stage 3, asking by <b>client_event_ts</b>: <b>4</b> boxes of ~48,000 can contain the hour.',
+   run:()=>{set('a','client_event_ts','4',0.4,'1.4 GB read  ·  ~2.1M rows',0);
+            set('b','server_event_ts','—',0,'not run yet',0)}},
+  {cap:'The same stage 3, asking by <b>server_event_ts</b>: <span class="hi">~110</span>. Same hour, same answer, <span class="hi">~27x the bytes</span>.',
+   run:()=>{set('b','server_event_ts','~110',12,'~38 GB read  ·  ~2.1M rows',1)}}
+]);
+a.cap=el.querySelector('#tw-cap');
+a.onReset=()=>{set('a','client_event_ts','—',0,'not run yet',0);set('b','server_event_ts','—',0,'not run yet',0)};
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="stretch"]');if(!el)return;
+const cv=el.querySelector('#st-c');
+const N=520,dots=[];
+for(let i=0;i<N;i++)dots.push({t:.06+Math.random()*.03,y:Math.random()});
+const FILES=[
+  {d:0,h:21.28,dur:.95,mb:430,lab:'Jun 3'},
+  {d:1,h:16.48,dur:1.20,mb:430,lab:'Jun 4'},
+  {d:2,h:20.05,dur:.95,mb:430,lab:'Jun 5'},
+  {d:3,h:12.75,dur:1.63,mb:430,lab:'Jun 6'},
+  {d:4,h:17.55,dur:1.08,mb:430,lab:'Jun 7'},
+  {d:5,h:1.00,dur:1.08,mb:0,lab:'Jun 8'}
+];
+const AX=(d,hr)=>(d+hr/24)/10;
+const trk=f=>({s:AX(f.d,f.h),w:AX(0,f.dur)});
+const bck=f=>({s:AX(f.d,f.h-1),w:AX(5,f.dur+1)});
+const WINM=[.50,.512];
+const cross=(f,back)=>{const b=back?bck(f):trk(f);return b.s+b.w>=WINM[0]&&b.s<WINM[1]};
+let S={show:0,box:0,axis:0,fly:0,stretch:0,win:0,open:0,multi:0};
+function draw(){const{x,w,h}=fit(cv);x.clearRect(0,0,w,h);
+  x.font='10px '+tok('--f-mono');
+  const pad=16,gw=w-pad*2,ax=h-56,top=52;
+  x.strokeStyle=T.rule;x.beginPath();x.moveTo(pad,ax);x.lineTo(pad+gw,ax);x.stroke();
+  const days=['Jun 3','Jun 4','Jun 5','Jun 6','Jun 7','Jun 8','Jun 9','','','','Jun 13'];
+  const tight=gw/10<x.measureText('Jun 3').width+8;
+  days.forEach((d,i)=>{if(!d)return;if(tight&&i!==0&&i!==5&&i!==10)return;const X=pad+(i/10)*gw;
+    x.strokeStyle=T.rule;x.beginPath();x.moveTo(X,ax);x.lineTo(X,ax+4);x.stroke();
+    const tw=x.measureText(d).width;
+    x.fillStyle=T.faint;
+    x.fillText(d,Math.max(pad,Math.min(X-tw/2,w-pad-tw)),ax+16)});
+  x.fillStyle=S.axis?T.hot:T.cool;
+  x.fillText(S.axis?'axis: server_event_ts':'axis: client_event_ts',pad,18);
+  const sub=S.multi?'6 files, one per day':'part-00a1  ·  ~430 MB';
+  x.fillStyle=T.faint;x.fillText(sub,w-pad-x.measureText(sub).width,18);
+  if(S.multi>0){
+    const MF=tok('--f-mono'),th=(ax-26-top)/FILES.length;
+    FILES.forEach((f,i)=>{
+      const Y=top+i*th+th/2-5,bh=10,b=S.axis?bck(f):trk(f);
+      const on=S.win>0&&cross(f,S.axis);
+      x.globalAlpha=Math.min(1,S.multi*FILES.length/(i+1));
+      x.fillStyle=T.rule;x.fillRect(pad+36,Y+bh/2-.5,gw-36,1);
+      x.font='9px '+MF;x.fillStyle=on?T.hot:T.faint;x.fillText(f.lab,pad,Y+bh-1);
+      x.fillStyle=on?T.hot:T.mute;
+      x.fillRect(pad+b.s*gw,Y,Math.max(3,b.w*gw),bh);
+      if(on){x.strokeStyle=T.hot;x.lineWidth=1.5;
+        x.strokeRect(pad+b.s*gw-2,Y-2,Math.max(3,b.w*gw)+4,bh+4)}
+      if(f.mb){const t='~'+f.mb+' MB',tw=x.measureText(t).width;
+        if(pad+b.s*gw+Math.max(3,b.w*gw)<pad+gw-tw-8){
+          x.fillStyle=on?T.hot:T.faint;x.fillText(t,pad+gw-tw,Y+bh-1)}}
+      x.globalAlpha=1});
+    x.font='10px '+MF}
+  const n=S.multi?0:Math.round(N*S.show);
+  for(let i=0;i<n;i++){const d=dots[i];
+    let t=d.t;
+    if(S.axis)t=d.t+.004;
+    if(i===0&&S.fly>0)t=d.t+(.50-d.t)*S.fly;
+    const late=i===0&&S.fly>0;
+    x.fillStyle=late?T.hot:ramp(d.t*6);x.globalAlpha=late?1:.55;
+    const cx2=pad+t*gw,cy2=top+d.y*(ax-top-14);
+    x.beginPath();x.arc(cx2,cy2,late?4.5:1.5,0,7);x.fill();x.globalAlpha=1;
+    if(late){x.strokeStyle=T.hot;x.lineWidth=1;x.globalAlpha=.5;
+      x.beginPath();x.arc(cx2,cy2,9,0,7);x.stroke();x.globalAlpha=1;
+      x.font='9px '+tok('--f-mono');x.fillStyle=T.hot;
+      x.fillText('1 late row',cx2+13,cy2+3);x.font='10px '+tok('--f-mono')}}
+  const BMN=.055,BMX=.10+(.50-.10)*S.stretch;
+  const BX=pad+BMN*gw,BW=(BMX-BMN)*gw*S.box,BY=top-10,BH=ax-top+4;
+  if(S.box>0&&!S.multi){
+    const X=BX,W=BW;
+    x.strokeStyle=S.stretch>.05?T.hot:T.cool;x.lineWidth=2;
+    x.strokeRect(X,BY,W,BH);
+    x.fillStyle=S.stretch>.05?T.hot:T.cool;
+    const lab=S.stretch>.05?'recorded box: 5 days':'recorded box: 57 minutes';
+    x.fillText(lab,X+4,top-16)}
+  if(S.win>0){const wx=pad+.50*gw,ww=gw*.012;
+    x.fillStyle=T.hot;x.globalAlpha=.22*S.win;x.fillRect(wx,top-18,Math.max(3,ww),ax-top+12);x.globalAlpha=1;
+    x.strokeStyle=T.hot;x.lineWidth=2;x.strokeRect(wx-1,top-19,Math.max(3,ww)+2,ax-top+14);
+    x.fillStyle=T.hot;x.fillText('query: Jun 8, 01:00-02:00',wx-70,ax+32)}
+  if(S.open>0&&S.multi){
+    const k=FILES.filter(f=>cross(f,S.axis)).length;
+    x.fillStyle=S.axis?T.hot:T.cool;x.font='11.5px '+tok('--f-mono');
+    const ob=S.axis
+      ?(w<560?k+' of 6 opened  ·  ~110 files, ~38 GB':k+' of 6 boxes cross the hour  ·  measured across the table: ~110 files, ~38 GB')
+      :(w<560?k+' of 6 opened  ·  4 files, 1.4 GB':k+' of 6 boxes cross the hour  ·  measured across the table: 4 files, 1.4 GB');
+    x.fillText(ob,Math.max(pad,Math.min(pad+8,w-pad-x.measureText(ob).width)),h-10)}
+  else if(S.open>0){x.fillStyle=T.hot;x.globalAlpha=.13*S.open;x.fillRect(BX,BY,BW,BH);x.globalAlpha=1;
+    x.fillStyle=T.hot;x.font='11.5px '+tok('--f-mono');
+    const ob=w<560?'FILE OPENED · ~430 MB for one row'
+      :'FILE OPENED  ·  ~430 MB of June 3 traffic, for one row';
+    x.fillText(ob,Math.max(pad,Math.min(pad+8,w-pad-x.measureText(ob).width)),h-10)}
+}
+const a=new A(el,[
+  {cap:'One file. A million rows, all fired inside a 57-minute window on <b>June 3</b>.',
+   run:p=>{S={show:p,box:0,axis:0,fly:0,stretch:0,win:0,open:0}}},
+  {cap:'Its <b>client_event_ts</b> box is drawn tight around them. 57 minutes.',
+   run:p=>{S.show=1;S.box=p}},
+  {cap:'Switch to <b>server_event_ts</b>. The dots barely move: the median delay is 13 seconds.',
+   run:p=>{S.box=1;S.axis=p>.5?1:0}},
+  {cap:'Now <span class="hi">one row</span> arrives five days late. Late events are accepted up to a fixed window: five days, here.',
+   run:p=>{S.axis=1;S.fly=p}},
+  {cap:'The box <span class="hi">snaps out to five days</span>. One row, and the file now claims to span Jun 3 to Jun 8.',
+   run:p=>{S.fly=1;S.stretch=p}},
+  {cap:'A query asks for one hour on <b>Jun 8</b>. The stretched box crosses it.',
+   run:p=>{S.stretch=1;S.win=p}},
+  {cap:'So it is opened: <span class="hi">~430 MB of June 3 traffic</span>, for a few late rows. A box cannot express density.',
+   run:p=>{S.win=1;S.open=p}},
+  {cap:'Now the part that costs you. <b>Zoom out</b> to the five files from the table, one per day, plus the <b>Jun 8</b> file the query is really asking about. One bar per file, drawn on the day its rows happened.',
+   run:p=>{S={show:1,box:0,axis:0,fly:0,stretch:0,win:0,open:0,multi:p}}},
+  {cap:'On <b>client_event_ts</b> each box sits on its own day, so the hour on Jun 8 touches <span class="hi">exactly one</span> of them: the Jun 8 file. That is the whole point of the column.',
+   run:p=>{S.multi=1;S.axis=0;S.win=p;S.open=p}},
+  {cap:'The same hour on <b>server_event_ts</b>. Every box is now <b>its own day plus five</b>, so <span class="hi">all six cross the window</span>. Five of the six hold no Jun 8 events at all, and get read anyway.',
+   run:p=>{S.multi=1;S.win=1;S.axis=1;S.open=p}}
+]);
+a.draw=draw;a.cap=el.querySelector('#st-cap');
+a.onReset=()=>{S={show:0,box:0,axis:0,fly:0,stretch:0,win:0,open:0,multi:0};draw()};draw();
+})();
+
+(()=>{
+const el=document.querySelector('[data-anim="cast"]');if(!el)return;
+const bar=el.querySelector('#ca-bar'),sub=el.querySelector('#ca-sub');
+const col=el.querySelector('#ca-col'),val=el.querySelector('#ca-val');
+const lhs=el.querySelector('#ca-lhs'),rhs=el.querySelector('#ca-rhs');
+const tag=document.createElement('span');
+tag.className='tag';tag.textContent='CAST';tag.style.display='none';
+const states=[
+  {col:'event_time',val:"'2024-06-08T01:00:00.000Z'",at:null,wrapped:0,w:4,
+   s:'text column, text value  ·  4 files  ·  1.4 GB',
+   cap:'Types agree. The column reaches the comparison untouched, so the boxes can be used. <b>4 files.</b>'},
+  {col:'event_time',val:"'2024-06-08'",at:'rhs',wrapped:0,w:4,
+   s:'you wrote the conversion on the value side',
+   cap:'Now the value is a <b>timestamp</b> and the column is <b>text</b>. You wrote the conversion on the right. Watch where it goes.'},
+  {col:'event_time',val:"timestamp'2024-06-08'",at:'lhs',wrapped:1,w:100,
+   s:'the engine moved it onto the column  ·  no box can be used',
+   cap:'<span class="hi">The engine moved it onto the column.</span> The predicate now describes a converted column, the boxes the stored one, so no box can rule a file out. The benchmark for this case reports <b>every file read</b>.'},
+  {col:'client_event_ts',val:"timestamp'2024-06-08 01:00:00'",at:null,wrapped:0,w:4,
+   s:'timestamp column, timestamp value  ·  4 files  ·  1.4 GB',
+   cap:'The fix is <b>cast the value to the column’s type</b>. Or sidestep it: <b>client_event_ts</b> is already a timestamp.'}
+];
+let i=0;
+function show(animate){
+  const st=states[i];
+  const wasShown=tag.style.display!=='none'&&tag.isConnected;
+  tag.style.transition='none';tag.style.transform='none';
+  const first=wasShown?tag.getBoundingClientRect():null;
+  col.textContent=st.col;val.textContent=st.val;
+  col.classList.toggle('wrapped',!!st.wrapped);
+  sub.textContent=st.s;
+  bar.style.width=st.w+'%';bar.style.background=st.w>50?T.hot:T.cool;
+  if(!st.at){tag.style.display='none';tag.remove();return}
+  tag.style.display='inline-block';
+  const host=st.at==='lhs'?lhs:rhs;
+  if(tag.parentElement!==host)host.prepend(tag);
+  if(!(animate&&first)||RM.matches)return;
+  const last=tag.getBoundingClientRect();
+  const dx=first.left-last.left,dy=first.top-last.top;
+  if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
+  tag.style.transform='none';
+}
+const a=new A(el,states.map((st,k)=>({cap:st.cap,run:()=>{i=k;show(1)}})));
+a.cap=el.querySelector('#ca-cap');a.onReset=()=>{i=0;show(0)};show(0);
+})();
+})();
+</script>
+</body>
+</html>
